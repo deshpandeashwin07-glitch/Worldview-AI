@@ -268,3 +268,12 @@ therefore conservative (stories are split rather than wrongly joined). Must-apar
 tests; must-together cases are marked expected-to-fail until meaning comparison is added.
 Next: a small free local text-comparison model (needs the owner's approval to download).
 - 183 automated tests pass, 4 expected failures (must-together, strict mode)
+- Strict-mode laptop check: 13 of 13 must-apart checks passed; 21 of 25 sampled topics right
+  (84%), 18 of 19 multi-source topics right. One wrong group came from dates ("October 28, 2026")
+  counting as shared words. Fixes: dates (months, years, day numbers next to a month) are ignored
+  in headline matching; same-source matches need 80% overlap; a duplicate copy cannot bring a
+  second AWS/SEBI/RBI/arXiv item into a topic; topics regrouped by a rebuild go dormant at once
+  if their last article is older than 3 days; must-apart checks are now ordinary tests
+- 188 automated tests pass, 4 expected failures (must-together, strict mode)
+- Reports must treat topic source counts as "at least N sources": strict grouping splits
+  big stories, so counts are often too low and a story can appear more than once

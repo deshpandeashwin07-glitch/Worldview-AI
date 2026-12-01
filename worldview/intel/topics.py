@@ -11,7 +11,7 @@ headline reworded:
 - sharing four or more headline words (compared as word stems), and
 - covering at least 60% of the shorter headline, weighted by rarity.
 
-Articles from the same source need a closer match, and sources marked
+Articles from the same source need overlap of at least 80%, and sources marked
 `group_own_items: false` (AWS, SEBI, RBI, arXiv) appear at most once per topic.
 A newcomer must match at least half of a topic's articles, and a merge must
 satisfy the same rule for every article, so one loosely related article can
@@ -50,7 +50,7 @@ MIN_SHARED_HEADLINE_WORDS = 2
 EVENT_MATCH = 0.30               # headline overlap needed with a shared anchor and event word
 REWORD_MATCH = 0.60              # overlap needed without them ...
 REWORD_SHARED_WORDS = 4          # ... plus this many shared headline words
-SAME_SOURCE_MATCH = 0.45         # same outlet: needs a closer match
+SAME_SOURCE_MATCH = 0.80         # same outlet: needs a much closer match (above the 0.60 reword limit)
 QUORUM_SHARE = 0.5               # a newcomer must match at least half of a topic's articles
 OPEN_FOR = timedelta(days=3)
 LOOKBACK = timedelta(days=7)
@@ -196,7 +196,8 @@ def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, r
             target = None
             if art.duplicate_of_id and art.duplicate_of_id in items:
                 root_topic = items[art.duplicate_of_id].art.topic_id
-                target = root_topic if root_topic in members else None
+                if root_topic in members and not _source_conflict(it, members[root_topic], matcher):
+                    target = root_topic
             if target is None:
                 best, best_key = None, (0, 0.0)
                 for tid, mem in members.items():
@@ -321,6 +322,8 @@ def _refresh_topic(t: models.Topic, mem: list[_Item], cat_scores: dict, now: dat
     t.category_id = topic_category(arts, cat_scores)
     t.title = best_title(mem)
     t.importance = importance(t.source_count, t.article_count, _utc(t.last_seen), now)
+    if _utc(t.last_seen) < now - OPEN_FOR:
+        t.status = "dormant"            # e.g. old stories regrouped by a rebuild
 
 
 def topic_category(members: list[models.Article], cat_scores: dict) -> int | None:

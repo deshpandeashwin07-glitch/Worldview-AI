@@ -144,8 +144,31 @@ def build_idf(bags: list[Counter]) -> tuple[dict[str, float], float]:
     return idf, math.log(1 + n) + 1.0
 
 
+_MONTH_WORDS = set("""january february march april may june july august september october november december
+jan feb mar apr jun jul aug sep sept oct nov dec""".split())
+
+
+def _date_positions(ws: list[str]) -> set[int]:
+    """Positions of date parts: month names, years 1900-2099, and day numbers next to a month."""
+    out = set()
+    for i, w in enumerate(ws):
+        if w in _MONTH_WORDS:
+            out.add(i)
+            for j in (i - 2, i - 1, i + 1, i + 2):
+                if 0 <= j < len(ws) and ws[j].isdigit() and 1 <= int(ws[j]) <= 31:
+                    out.add(j)
+        elif w.isdigit() and len(w) == 4 and 1900 <= int(w) <= 2099:
+            out.add(i)
+    return out
+
+
 def headline_stems(title: str) -> set[str]:
-    return {stem(w) for w in words(title)}
+    """Headline word stems used for matching. Dates are left out: two routine notices
+    "dated 28 October 2026" share words but not a story. Other numbers ("182 banks",
+    "28 killed") still count."""
+    ws = words(title)
+    skip = _date_positions(ws)
+    return {stem(w) for i, w in enumerate(ws) if i not in skip}
 
 
 def event_words(title: str, summary: str | None, ordinary: set[str] | None = None) -> set[str]:

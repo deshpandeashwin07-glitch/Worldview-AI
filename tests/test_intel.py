@@ -33,9 +33,7 @@ def test_words_drop_stopwords_and_generic_terms():
     assert bag["megabank"] == 2 and bag["megabank breach"] == 1 and bag["attacker"] == 1
 
 
-@pytest.mark.xfail(reason="strict mode only groups copies and reworded headlines; needs meaning comparison",
-                   strict=False)
-def test_related_stories_share_a_topic_and_unrelated_do_not(cfg):
+def _megabank(cfg):
     factory = make_session_factory(init_db(cfg))
     with session_scope(factory) as s:
         krebs, bleep, hn = _src(s, "krebs"), _src(s, "bleepingcomputer"), _src(s, "thehackernews")
@@ -49,16 +47,27 @@ def test_related_stories_share_a_topic_and_unrelated_do_not(cfg):
                  "Payments back online at MegaBank", hours_ago=2)
     process_articles(cfg, factory)
     r = assign_topics(factory)
-    assert r.assigned == 4 and r.new_topics == 2
     with factory() as s:
         t = {i: s.get(models.Article, i).topic_id for i in (a, b, c, d)}
-        assert t[a] == t[b] == t[d] != t[c]
+    return factory, r, t, (a, b, c, d)
+
+
+def test_unrelated_story_apart_and_rerun_adds_nothing(cfg):
+    factory, r, t, (a, b, c, d) = _megabank(cfg)
+    assert r.assigned == 4
+    assert t[c] not in (t[a], t[b], t[d])
+    assert assign_topics(factory).assigned == 0
+
+
+@pytest.mark.xfail(reason="strict mode only groups copies and reworded headlines; needs meaning comparison",
+                   strict=False)
+def test_related_stories_share_a_topic(cfg):
+    factory, r, t, (a, b, c, d) = _megabank(cfg)
+    assert t[a] == t[b] == t[d]
+    with factory() as s:
         topic = s.get(models.Topic, t[a])
         assert topic.article_count == 3 and topic.source_count == 3
-        assert "MegaBank" in topic.title and "ransomware" in topic.title
         assert topic.importance > s.get(models.Topic, t[c]).importance
-    # Second run assigns nothing new.
-    assert assign_topics(factory).assigned == 0
 
 
 def test_duplicate_joins_its_originals_topic(cfg):
@@ -293,12 +302,9 @@ def test_los_angeles_is_not_an_event_word():
     assert "los" not in event_words("Los Angeles Lakers sign new coach", None)
 
 
-@pytest.mark.xfail(reason="strict mode only groups copies and reworded headlines; needs meaning comparison",
-                   strict=False)
-def test_second_review_groups(cfg):
-    t, factory = _topics_for(cfg, [
-        # Canada cyberattack: one incident, many wordings
-        ("npr_news", "Canadian government detects suspected AI-assisted cyberattack", None, 9),
+SECOND_REVIEW = [
+    # Canada cyberattack: one incident, many wordings
+    ("npr_news", "Canadian government detects suspected AI-assisted cyberattack", None, 9),
         ("securityweek", "Canadian Government Detects Suspected AI-Assisted Cyberattack, Warns Some Services "
                          "May Go Offline", None, 8),
         ("aljazeera", "Canada says some websites may go offline after 'AI-enabled' cyberattacks", None, 7),
@@ -312,11 +318,21 @@ def test_second_review_groups(cfg):
         # Two unrelated Los Angeles stories
         ("npr_news", "Los Angeles Lakers sign veteran guard", None, 5),
         ("bbc_world", "Los Angeles faces life-threatening flooding as storm brews", None, 4),
-    ])
-    assert len(set(t[0:4])) == 1
+]
+
+
+def test_second_review_apart(cfg):
+    t, _ = _topics_for(cfg, SECOND_REVIEW)
     assert t[4] != t[5]
     assert t[6] != t[7]
     assert t[8] != t[9]
+
+
+@pytest.mark.xfail(reason="strict mode only groups copies and reworded headlines; needs meaning comparison",
+                   strict=False)
+def test_second_review_together(cfg):
+    t, _ = _topics_for(cfg, SECOND_REVIEW)
+    assert len(set(t[0:4])) == 1
 
 
 def test_merge_without_event_word_when_very_close(cfg):
@@ -356,10 +372,7 @@ def test_topic_category_uses_keyword_evidence():
     assert topic_category(members, {1: [(10, 2.0)], 2: [(20, 5.0), (10, 1.0)]}) == 20
 
 
-@pytest.mark.xfail(reason="strict mode only groups copies and reworded headlines; needs meaning comparison",
-                   strict=False)
-def test_big_stories_not_split(cfg):
-    t, _ = _topics_for(cfg, [
+BIG_STORIES = [
         ("techcrunch", "Anthropic delays its next AI model as Amodei calls for laws to slow the frontier", None, 10),
         ("indian_express", "Anthropic delays next model until January", None, 9),
         ("the_verge", "Anthropic warns it has found a way to undo extremely complex encryption as it delays "
@@ -368,10 +381,20 @@ def test_big_stories_not_split(cfg):
         ("cnbc_top", "Nvidia's $25 million ballroom gift and chips in China: Jensen Huang faces 2 days of "
                      "questioning in Congress", None, 7),
         ("bbc_technology", "Three questions facing Nvidia's Jensen Huang as he appears before Congress", None, 6),
-    ])
+]
+
+
+def test_big_stories_apart_from_each_other(cfg):
+    t, _ = _topics_for(cfg, BIG_STORIES)
+    assert not ({t[0], t[1], t[2]} & {t[3], t[4], t[5]})
+
+
+@pytest.mark.xfail(reason="strict mode only groups copies and reworded headlines; needs meaning comparison",
+                   strict=False)
+def test_big_stories_not_split(cfg):
+    t, _ = _topics_for(cfg, BIG_STORIES)
     assert t[0] == t[1] == t[2]
     assert t[3] == t[4] == t[5]
-    assert t[0] != t[3]
 
 
 # Third laptop review: one realistic mix. Groups that must be together, and stories that must stay apart.
@@ -482,3 +505,31 @@ def test_horoscopes_get_no_category(cfg):
     process_articles(cfg, factory)
     with factory() as s:
         assert s.get(models.Article, a).primary_category_id is None
+
+
+
+def test_dates_are_not_shared_words(cfg):
+    from worldview.intel.text import headline_stems
+    h = headline_stems("Minutes of the Board's discount rate meetings on October 19 and October 28, 2026")
+    assert not {"october", "28", "19", "2026"} & h
+    assert "28" in headline_stems("Floods leave 28 killed in Assam")
+    t, _ = _topics_for(cfg, [
+        ("federal_reserve", "Minutes of the Board's discount rate meetings on October 19 and October 28, 2026", None, 6),
+        ("ecb_press", "Meeting of 28-29 October 2026", None, 5),
+    ])
+    assert t[0] != t[1]
+
+
+def test_copy_cannot_bring_a_second_item_from_a_separate_source(cfg):
+    """A duplicate joins its original's topic, but never as a second AWS/SEBI item in it."""
+    from worldview.intel.topics import _Item, _source_conflict, Matcher
+
+    class A:
+        def __init__(self, sid):
+            self.source_id = sid
+    m = Matcher({"aws_whats_new"})
+    existing = [_Item(A(7), {}, set(), set(), set(), None, "aws_whats_new")]
+    newcomer = _Item(A(7), {}, set(), set(), set(), None, "aws_whats_new")
+    other = _Item(A(8), {}, set(), set(), set(), None, "techcrunch")
+    assert _source_conflict(newcomer, existing, m)
+    assert not _source_conflict(other, existing, m)
