@@ -196,3 +196,23 @@ Built so far (no AI, no new dependencies):
   term, category and country, compared with the previous 7-day average
 - Commands: `analyse [--rebuild]`, `topics`, `trends`; `run-cycle` now also analyses
 - 146 automated tests
+
+First laptop review (2026-12-01): groups that formed were mostly right (20 of 25), but many
+same-event articles were split (22 of the 28 closest split pairs were one event). Wrong groups were
+shopping guides and unrelated SEBI orders; trend scores were meaningless without history. Fixes:
+- Event words now come from a list of news verbs and nouns (breach, shuts, detects, fined ...)
+  matched on a light stem, whatever the capitalisation; very close matches with 4+ shared
+  headline words may join without one
+- Open topics about the same development are merged, but only when every article of the smaller
+  topic matches the larger one (no chaining)
+- Regulator boilerplate ("Adjudication Order in the matter of") is ignored; shopping round-ups
+  are left out of topics and trends
+- Topic titles: the headline closest to the whole topic, never a live blog or explainer if
+  avoidable
+- `topics` shows only the 5 categories by default (`--all` for everything)
+- Trends: numbers, months, common headline verbs, "UN" and country names removed from keywords;
+  earlier days scaled by how many sources were collected; `trends` shows the last full day and
+  says "building baseline" until 7 days of regular collection exist; rows are updated, never
+  deleted
+- `analyse --rebuild` only regroups the last 7 days
+- 152 automated tests

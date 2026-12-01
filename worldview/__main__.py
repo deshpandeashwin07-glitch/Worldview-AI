@@ -12,7 +12,7 @@
     python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
     python -m worldview analyse          group articles into topics and update trend counts
     python -m worldview topics           show the most important current topics
-    python -m worldview trends           show what is getting unusual coverage today
+    python -m worldview trends           show what got unusual coverage on the last full day
     python -m worldview categories       articles per category and country
 """
 
@@ -201,12 +201,13 @@ def cmd_analyse(cfg, rebuild: bool) -> int:
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         return 0
-    print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.dormant} went dormant). "
+    print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.merged} merged, "
+          f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides left out). "
           f"Trends: {n} daily counts updated.")
     return 0
 
 
-def cmd_topics(cfg, limit: int, category: str | None) -> int:
+def cmd_topics(cfg, limit: int, category: str | None, show_all: bool = False) -> int:
     from worldview.db import models
     from worldview.db.session import init_db, make_session_factory
 
@@ -219,6 +220,8 @@ def cmd_topics(cfg, limit: int, category: str | None) -> int:
                 print(f"Unknown category '{category}'.")
                 return 2
             q = q.where(models.Topic.category_id == cid)
+        elif not show_all:
+            q = q.where(models.Topic.category_id.is_not(None))   # only the 5 intelligence categories
         topics = s.scalars(q.order_by(models.Topic.importance.desc()).limit(limit)).all()
         names = {c.id: c.name for c in s.scalars(select(models.Category))}
         if not topics:
@@ -231,19 +234,29 @@ def cmd_topics(cfg, limit: int, category: str | None) -> int:
     return 0
 
 
-def cmd_trends(cfg, term_type: str, limit: int) -> int:
+def cmd_trends(cfg, term_type: str, limit: int, today: bool) -> int:
     from datetime import datetime, timezone
     from worldview.db.session import init_db, make_session_factory
-    from worldview.intel.trends import rising
+    from worldview.intel.trends import BASELINE_DAYS, baseline_status, latest_full_day, rising
 
     factory = make_session_factory(init_db(cfg))
-    day = datetime.now(timezone.utc).date()
+    day = datetime.now(timezone.utc).date() if today else latest_full_day()
+    min_count = 1 if term_type != "keyword" else 3
     with factory() as s:
-        points = rising(s, day, term_type, limit, min_count=1 if term_type != "keyword" else 3)
+        status = baseline_status(s, day)
+        points = rising(s, day, term_type, limit, min_count=min_count,
+                        by="score" if status.ready else "count")
+    label = f"{day} UTC{' (so far today)' if today else ''}"
     if not points:
-        print("No trend data for today yet. Run: python -m worldview analyse")
+        print(f"No trend data for {label} yet. Run: python -m worldview analyse")
         return 0
-    print(f"Unusual coverage today ({day}, {term_type}): sources today vs 7-day average")
+    if not status.ready:
+        print(f"Building baseline: {status.full_days} of {BASELINE_DAYS} days of regular collection so far, "
+              f"so no 'unusual' scores yet.\nMost covered on {label} ({term_type}), by number of sources:")
+        for p in points:
+            print(f"  {p.term[:40]:<40} {p.count:>4} sources")
+        return 0
+    print(f"Unusual coverage on {label} ({term_type}): sources that day vs 7-day average")
     for p in points:
         print(f"  {p.term[:40]:<40} {p.count:>4} vs {p.baseline:>5.1f}   score {p.score:>6.2f}")
     return 0
@@ -377,9 +390,11 @@ def main(argv: list[str] | None = None) -> int:
     top = sub.add_parser("topics", help="most important current topics")
     top.add_argument("--limit", type=int, default=15)
     top.add_argument("--category", help="category key, e.g. cybersecurity")
+    top.add_argument("--all", action="store_true", help="include general news outside the 5 categories")
     tr = sub.add_parser("trends", help="what is getting unusual coverage today")
     tr.add_argument("--type", dest="term_type", default="keyword", choices=["keyword", "category", "country"])
     tr.add_argument("--limit", type=int, default=15)
+    tr.add_argument("--today", action="store_true", help="today so far instead of the last full day")
     cat = sub.add_parser("categories", help="article counts per category and country")
     cat.add_argument("--days", type=int, default=7)
     args = parser.parse_args(argv)
@@ -419,9 +434,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "analyse":
             return cmd_analyse(cfg, args.rebuild)
         if args.command == "topics":
-            return cmd_topics(cfg, args.limit, args.category)
+            return cmd_topics(cfg, args.limit, args.category, args.all)
         if args.command == "trends":
-            return cmd_trends(cfg, args.term_type, args.limit)
+            return cmd_trends(cfg, args.term_type, args.limit, args.today)
         if args.command == "categories":
             return cmd_categories(cfg, args.days)
     except Exception as exc:  # last-resort handler: log full detail, show a short message

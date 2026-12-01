@@ -52,7 +52,7 @@ def test_related_stories_share_a_topic_and_unrelated_do_not(cfg):
         assert t[a] == t[b] == t[d] != t[c]
         topic = s.get(models.Topic, t[a])
         assert topic.article_count == 3 and topic.source_count == 3
-        assert topic.title.startswith("MegaBank confirms")
+        assert "MegaBank" in topic.title and "ransomware" in topic.title
         assert topic.importance > s.get(models.Topic, t[c]).importance
     # Second run assigns nothing new.
     assert assign_topics(factory).assigned == 0
@@ -147,5 +147,99 @@ def test_analyse_topics_trends_commands(cfg, config_dir, capsys):
     assert "articles placed" in capsys.readouterr().out
     assert main(args + ["topics"]) == 0
     assert "MegaBank" in capsys.readouterr().out
-    assert main(args + ["trends", "--type", "category"]) == 0
+    assert main(args + ["trends", "--type", "category", "--today"]) == 0
+    assert "Building baseline" in capsys.readouterr().out
+    assert main(args + ["topics", "--all"]) == 0
     assert main(args + ["topics", "--category", "nope"]) == 2
+
+
+
+def _topics_for(cfg, items):
+    """items: list of (source_key, title, summary, hours_ago). Returns topic id per item."""
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        ids = [_add(s, _src(s, k), t, summ, h) for k, t, summ, h in items]
+    process_articles(cfg, factory)
+    assign_topics(factory)
+    with factory() as s:
+        return [s.get(models.Article, i).topic_id for i in ids], factory
+
+
+def test_laptop_review_missed_matches_now_grouped(cfg):
+    t, _ = _topics_for(cfg, [
+        ("npr_news", "Canadian government detects suspected AI-assisted cyberattack", None, 9),
+        ("securityweek", "Canadian Government Detects Suspected AI-Assisted Cyberattack, Warns Some Services "
+                         "May Go Offline", None, 4),
+        ("france24", "Families say farewell as Estonia shuts its border with Russia", None, 14),
+        ("dw_all", "Estonia shuts border with Russia over alleged Russian sabotage plot", None, 2),
+        ("bbc_world", "Estonia's border shutdown with Russia poses dilemma for families", None, 3),
+    ])
+    assert t[0] == t[1]
+    assert t[2] == t[3] == t[4]
+    assert t[0] != t[2]
+
+
+def test_laptop_review_wrong_groups_now_apart(cfg):
+    t, factory = _topics_for(cfg, [
+        ("sebi", "Adjudication Order in the matter of Alpha Traders Ltd", None, 6),
+        ("sebi", "Adjudication Order in the matter of Beta Securities Pvt Ltd", None, 5),
+        ("sebi", "Recovery Certificate in the matter of Gamma Infra Ltd", None, 4),
+        ("aljazeera", "UN investigation says Israel committed war crimes in Lebanon", None, 5),
+        ("france24", "Former Syrian general wanted for crimes against humanity arrested in Lebanon", None, 4),
+        ("wired", "The 18 Best Cyber Monday TV Deals", None, 3),
+        ("the_verge", "Some of the best Sony, LG, and TCL TVs are on sale for Cyber Monday", None, 2),
+    ])
+    assert len(set(t[:3])) == 3
+    assert t[3] != t[4]
+    assert t[5] is None and t[6] is None      # shopping guides are not topics
+
+
+def test_topic_title_avoids_live_blogs(cfg):
+    t, factory = _topics_for(cfg, [
+        ("indian_express", "US Iran War Live Updates: Israel committed war crimes of murder in Lebanon, "
+                           "says UN investigation", None, 6),
+        ("aljazeera", "UN investigation says Israel committed war crimes in Lebanon", None, 5),
+        ("times_of_india", "Israel committed war crimes in Lebanon, UN investigation finds", None, 4),
+    ])
+    assert len(set(t)) == 1
+    with factory() as s:
+        assert "Live" not in s.get(models.Topic, t[0]).title
+
+
+def test_rebuild_only_touches_last_seven_days(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        old = _add(s, _src(s, "krebs"), "MegaBank ransomware attack disrupts payments", hours_ago=24 * 10)
+        new = _add(s, _src(s, "krebs"), "Chrome zero-day exploited in attacks", hours_ago=1)
+    process_articles(cfg, factory)
+    assign_topics(factory, now=NOW - timedelta(days=9))
+    assign_topics(factory)
+    with factory() as s:
+        old_topic = s.get(models.Article, old).topic_id
+    r = assign_topics(factory, rebuild=True)
+    assert r.assigned == 1
+    with factory() as s:
+        assert s.get(models.Article, old).topic_id == old_topic
+        assert s.get(models.Article, new).topic_id is not None
+
+
+
+def test_trend_terms_drop_noise():
+    from worldview.intel.trends import keyword_terms
+    t = keyword_terms("UN says 15 killed as Kim Jong Un faces December storm in India")
+    assert not {"un", "15", "faces", "december", "india"} & t
+    assert {"kim", "jong", "storm", "kim jong", "jong un"} <= t
+
+
+def test_trend_rows_are_updated_not_deleted(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        for k in ("krebs", "bleepingcomputer"):
+            _add(s, _src(s, k), "Salt Typhoon breached telecom networks", hours_ago=1)
+    process_articles(cfg, factory)
+    compute_trends(factory, days=2, today=NOW.date())
+    with factory() as s:
+        ids = {p.id for p in s.scalars(select(models.TrendPoint))}
+    compute_trends(factory, days=2, today=NOW.date())
+    with factory() as s:
+        assert {p.id for p in s.scalars(select(models.TrendPoint))} == ids

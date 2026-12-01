@@ -66,8 +66,8 @@ small model running locally through [Ollama](https://ollama.com).
 | `python -m worldview process --reprocess` | Redo all articles (after editing `categories.yaml`) |
 | `python -m worldview categories` | Articles per category and top countries, last 7 days |
 | `python -m worldview analyse` | Group articles into topics and update daily trend counts (`--rebuild` regroups) |
-| `python -m worldview topics` | Most important current topics (`--category cybersecurity`) |
-| `python -m worldview trends` | What is getting unusual coverage today (`--type keyword/category/country`) |
+| `python -m worldview topics` | Most important current topics in the 5 categories (`--category cybersecurity`, `--all`) |
+| `python -m worldview trends` | Unusual coverage on the last full day (`--type keyword/category/country`, `--today`) |
 | `python -m worldview latest` | The 20 most recent stories (`~` marks a date the source did not give) |
 | `python -m worldview latest --category cybersecurity --country IN` | Filter by category and/or country |
 | `python -m worldview diagnose sebi` | Fetch one source and explain robots.txt, parsing and dates (stores nothing) |
