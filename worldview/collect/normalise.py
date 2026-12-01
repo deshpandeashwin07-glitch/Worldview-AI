@@ -6,7 +6,7 @@ import calendar
 import hashlib
 import html
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -114,3 +114,51 @@ def parse_iso_date(value: str | None) -> datetime | None:
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# Date formats seen in Indian government and regulator feeds that feedparser
+# does not understand (for example SEBI and RBI). Tried in order.
+FALLBACK_DATE_FORMATS = [
+    "%d %b, %Y", "%d %b %Y", "%b %d, %Y", "%B %d, %Y", "%d %B, %Y", "%d %B %Y",
+    "%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%d.%m.%Y",
+    "%a, %d %b %Y %H:%M:%S", "%a, %d %b %Y %H:%M", "%d %b %Y %H:%M:%S", "%b %d, %Y %H:%M:%S",
+    "%Y-%m-%d %H:%M:%S", "%d-%m-%Y %H:%M:%S", "%d/%m/%Y %H:%M:%S",
+]
+
+
+def parse_loose_date(value: str | None) -> datetime | None:
+    """Best-effort parse of a non-standard date string. Assumes UTC when no zone is given."""
+    if not value:
+        return None
+    text = re.sub(r"\s+", " ", value).strip()
+    tz = timezone.utc
+    zone = re.search(r"\s+(GMT|UTC|IST|[+-]\d{2}:?\d{2})$", text)
+    if zone:
+        text = text[: zone.start()]
+        z = zone.group(1)
+        if z == "IST":
+            tz = timezone(timedelta(hours=5, minutes=30))
+        elif z[0] in "+-":
+            sign = 1 if z[0] == "+" else -1
+            hh, mm = int(z[1:3]), int(z[-2:])
+            tz = timezone(sign * timedelta(hours=hh, minutes=mm))
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", text)             # 1st -> 1
+    for fmt in FALLBACK_DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=tz).astimezone(timezone.utc)
+        except ValueError:
+            continue
+    return parse_iso_date(text)
+
+
+# Personal identifiers that must never be stored or published (DPDP Act).
+_PAN_RE = re.compile(r"\b[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z]\b")
+_AADHAAR_RE = re.compile(r"\b[2-9][0-9]{3}[ -][0-9]{4}[ -][0-9]{4}\b")
+
+
+def redact_identifiers(text: str | None) -> str | None:
+    """Replace Indian PAN and Aadhaar numbers with a placeholder."""
+    if not text:
+        return text
+    text = _PAN_RE.sub("[PAN removed]", text)
+    return _AADHAAR_RE.sub("[Aadhaar removed]", text)

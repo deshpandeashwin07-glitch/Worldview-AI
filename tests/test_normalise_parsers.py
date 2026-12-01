@@ -77,3 +77,31 @@ def test_parse_cisa_kev_newest_first():
     assert "Known ransomware use: yes" in items[1].summary
     with pytest.raises(ParseError):
         parse_cisa_kev(b'{"nope": 1}')
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("28 Nov, 2026", "2026-11-28T00:00:00+00:00"),
+    ("Nov 28, 2026", "2026-11-28T00:00:00+00:00"),
+    ("28-11-2026", "2026-11-28T00:00:00+00:00"),
+    ("November 27th, 2026", "2026-11-27T00:00:00+00:00"),
+    ("2026-11-28 10:00:00 IST", "2026-11-28T04:30:00+00:00"),
+    ("Fri, 28 Nov 2026 18:30:00 +0530", "2026-11-28T13:00:00+00:00"),
+])
+def test_loose_dates(raw, expected):
+    from worldview.collect.normalise import parse_loose_date
+    assert parse_loose_date(raw).isoformat() == expected
+
+
+def test_feed_with_nonstandard_date_gets_real_date():
+    body = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>SEBI</title>'
+            b'<item><title>Order</title><link>https://ex.gov/o</link><pubDate>28 Nov, 2026</pubDate></item>'
+            b'</channel></rss>')
+    (item,) = parse_feed(body)
+    assert item.published_at.isoformat() == "2026-11-28T00:00:00+00:00"
+
+
+def test_pan_and_aadhaar_are_removed():
+    from worldview.collect.normalise import redact_identifiers
+    out = redact_identifiers("Order against X (PAN: AAACU1234K); Aadhaar 2345 6789 0123; in 2026 2027")
+    assert "AAACU1234K" not in out and "2345 6789 0123" not in out
+    assert "[PAN removed]" in out and "2026 2027" in out

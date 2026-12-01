@@ -123,7 +123,64 @@ def cmd_latest(cfg, limit: int) -> int:
                          .limit(limit)).all()
     for art, src in rows:
         when = art.published_at.strftime("%Y-%m-%d %H:%M") if art.published_at else "unknown"
+        if art.published_at_estimated:
+            when = "~" + when[1:]   # "~" marks a date the source did not supply
         print(f"{when} | {src[:22]:<22} | {art.title[:90]}")
+    return 0
+
+
+def cmd_redact(cfg) -> int:
+    """Remove PAN / Aadhaar numbers from articles already stored (search index updates too)."""
+    from worldview.collect.normalise import redact_identifiers
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory, session_scope
+
+    factory = make_session_factory(init_db(cfg))
+    changed = 0
+    with session_scope(factory) as s:
+        for art in s.scalars(select(models.Article)):
+            title, summary = redact_identifiers(art.title), redact_identifiers(art.summary)
+            if title != art.title or summary != art.summary:
+                art.title, art.summary = title, summary
+                changed += 1
+    print(f"Removed identifiers from {changed} stored articles.")
+    return 0
+
+
+def cmd_diagnose(cfg, key: str) -> int:
+    """Fetch one source and explain what happens, without storing anything."""
+    from worldview.collect.fetcher import Fetcher, FetchError
+    from worldview.collect.parsers import PARSERS, ParseError
+    import feedparser
+
+    src = next((s for s in cfg.sources if s.key == key), None)
+    if not src:
+        print(f"Unknown source '{key}'")
+        return 2
+    coll = cfg.settings["collection"]
+    fetcher = Fetcher(coll["user_agent"], coll["request_timeout_seconds"], retries=0)
+    print(f"Source: {src.name}\nURL:    {src.url}\nParser: {src.parser}   Licence: {src.licence}")
+    try:
+        result = fetcher.fetch(src.url)
+    except FetchError as exc:
+        print(f"Result: NOT FETCHED - {exc}")
+        return 0
+    finally:
+        fetcher.close()
+    print(f"HTTP {result.status}, {len(result.body):,} bytes, final URL {result.final_url}")
+    try:
+        items = PARSERS[src.parser](result.body, result.final_url)
+    except ParseError as exc:
+        print(f"Parse:  FAILED - {exc}\nFirst 300 bytes: {result.body[:300]!r}")
+        return 0
+    print(f"Parse:  {len(items)} items")
+    raw = feedparser.parse(result.body).entries if src.parser == "feed" else []
+    for i, item in enumerate(items[:5]):
+        raw_date = ""
+        if i < len(raw):
+            e = raw[i]
+            raw_date = e.get("published") or e.get("updated") or e.get("pubdate") or e.get("dc_date") or "(none)"
+        print(f"  - {item.title[:80]}\n    raw date: {raw_date!s:<35} parsed: {item.published_at}")
     return 0
 
 
@@ -139,6 +196,9 @@ def main(argv: list[str] | None = None) -> int:
     col = sub.add_parser("collect", help="collect from sources once")
     col.add_argument("--source", action="append", help="only this source key (repeatable)")
     sub.add_parser("sources", help="show source health")
+    sub.add_parser("redact", help="remove PAN/Aadhaar numbers from already stored articles")
+    diag = sub.add_parser("diagnose", help="fetch one source and explain the result (stores nothing)")
+    diag.add_argument("source", help="source key, e.g. sebi")
     lat = sub.add_parser("latest", help="show latest collected articles")
     lat.add_argument("--limit", type=int, default=20)
     args = parser.parse_args(argv)
@@ -163,6 +223,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_collect(cfg, args.source)
         if args.command == "sources":
             return cmd_sources(cfg)
+        if args.command == "redact":
+            return cmd_redact(cfg)
+        if args.command == "diagnose":
+            return cmd_diagnose(cfg, args.source)
         if args.command == "latest":
             return cmd_latest(cfg, args.limit)
     except Exception as exc:  # last-resort handler: log full detail, show a short message

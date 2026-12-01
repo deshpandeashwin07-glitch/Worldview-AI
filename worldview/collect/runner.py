@@ -15,8 +15,9 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from worldview.collect.fetcher import Fetcher, FetchError, FetchResult, RobotsDisallowed
-from worldview.collect.normalise import canonical_url, sha256, title_hash
+from worldview.collect.fetcher import (Fetcher, FetchError, FetchResult, RobotsDisallowed,
+                                       RobotsUnavailable)
+from worldview.collect.normalise import canonical_url, redact_identifiers, sha256, title_hash
 from worldview.collect.parsers import PARSERS, ParseError, RawItem
 from worldview.config import Config
 from worldview.config import Source as SourceConfig
@@ -73,6 +74,8 @@ def _store_items(s: Session, row: models.Source, src: SourceConfig, items: list[
     """Insert new items. Returns (new, duplicates)."""
     prepared = []
     for item in items:
+        item.title = redact_identifiers(item.title)
+        item.summary = redact_identifiers(item.summary)
         canon = canonical_url(item.url)
         prepared.append((item, canon, sha256(canon), title_hash(item.title)))
 
@@ -195,7 +198,7 @@ def _record(factory: sessionmaker[Session], src: SourceConfig, fut, now: datetim
         row.last_fetched_at = now
         try:
             result, items = fut.result()
-        except RobotsDisallowed as exc:
+        except (RobotsDisallowed, RobotsUnavailable) as exc:
             outcome = SourceOutcome(src.key, "blocked", error=str(exc))
         except (FetchError, ParseError) as exc:
             outcome = SourceOutcome(src.key, "failed", error=str(exc))

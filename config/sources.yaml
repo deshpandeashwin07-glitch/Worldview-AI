@@ -281,7 +281,8 @@ sources:
     country: US
     licence: open
     reliability: 0.8
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: robots.txt returns HTTP 403 (site refuses bots)."
     verified: false
 
   - key: economic_times
@@ -314,7 +315,8 @@ sources:
     country: IN
     licence: open
     reliability: 0.8
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: robots.txt returns HTTP 403 (site refuses bots)."
     verified: false
 
   - key: moneycontrol
@@ -325,7 +327,8 @@ sources:
     country: IN
     licence: open
     reliability: 0.75
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: robots.txt returns HTTP 403 (site refuses bots)."
     verified: false
 
   - key: inc42
@@ -391,7 +394,8 @@ sources:
     country: US
     licence: headlines_only
     reliability: 0.95
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: robots.txt returns HTTP 403 (site refuses bots)."
     verified: false
 
   - key: economist_finance
@@ -424,7 +428,8 @@ sources:
     country: US
     licence: open
     reliability: 0.75
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: HTTP 429 (rate-limited) on every attempt."
     verified: false
 
   - key: google_ai_blog
@@ -567,7 +572,8 @@ sources:
     country: US
     licence: open
     reliability: 0.9
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: feed is not valid XML."
     verified: false
 
   - key: project_zero
@@ -732,7 +738,8 @@ sources:
     country: IN
     licence: open
     reliability: 0.95
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: robots.txt returns HTTP 403 (site refuses bots). Look for another official channel."
     verified: false
 
   - key: rbi_press

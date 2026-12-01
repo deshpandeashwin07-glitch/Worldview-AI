@@ -75,11 +75,22 @@ Built:
 - Source health per run (collection_runs table) and per source (last status, failures)
 - Commands: `collect`, `sources`, `latest`
 - 71 candidate sources in config/sources.yaml (10 starter + 61 expansion), all `verified: false`
-- 48 automated tests
+- 70 automated tests
+
+First laptop run (2026-12-01): 2,637 articles from 59 of 71 sources in 47 s, peak memory about
+85 MB; second run added 13 (duplicate protection works). Fixes made after it:
+- robots.txt now follows RFC 9309 (longest rule wins, wildcards). Python's built-in parser
+  wrongly blocked feeds that sites allow; messages now say whether rules forbid a URL or
+  robots.txt could not be read
+- Non-standard dates (SEBI, RBI style) are parsed instead of being replaced by collection time
+- PAN and Aadhaar numbers removed before storage; `redact` command cleans earlier rows
+- Disabled: venturebeat (HTTP 429), msrc_blog (invalid feed), and five sites whose robots.txt
+  refuses bots (HTTP 403): marketwatch, wsj_world, business_standard, moneycontrol, pib_india
+- New `diagnose` command explains a single source
 
 Deferred: full article text extraction (trafilatura) moves to Phase 4, where the analysis needs it.
 
 Gate to finish Phase 2:
-- [x] All tests pass in the cloud (48)
+- [x] All tests pass in the cloud (70)
 - [ ] Real collection on the laptop; broken sources disabled, working ones marked verified
 - [ ] 24 hours of hourly collection without errors (runs with Phase 6 scheduling, or manually)

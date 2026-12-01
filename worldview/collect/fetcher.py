@@ -14,9 +14,10 @@ import threading
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
-from urllib.robotparser import RobotFileParser
 
 import httpx
+
+from worldview.collect.robots import RobotsRules, product_token
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +30,11 @@ class FetchError(RuntimeError):
 
 
 class RobotsDisallowed(FetchError):
-    pass
+    """The site's robots.txt rules forbid this URL."""
+
+
+class RobotsUnavailable(FetchError):
+    """robots.txt could not be read, or the site refuses automated access to it."""
 
 
 @dataclass
@@ -48,52 +53,53 @@ class FetchResult:
 class RobotsCache:
     """robots.txt rules per site, fetched once per collection run.
 
-    Rules follow common crawler practice:
-      - robots.txt missing (404/410)  -> everything allowed
-      - 401 / 403                     -> nothing allowed
-      - server error or unreachable   -> nothing allowed (try again next run)
+    Status handling (conservative, so we never collect against a site's wishes):
+      - 404 / 410 or other 4xx  -> no robots.txt: everything allowed
+      - 401 / 403               -> the site refuses bots: nothing collected
+      - 5xx, timeout, no answer -> unknown: nothing collected this run, retried next run
     """
 
     def __init__(self, client: httpx.Client, user_agent: str):
         self.client = client
-        self.user_agent = user_agent
-        self._cache: dict[str, RobotFileParser | bool] = {}
+        self.token = product_token(user_agent)
+        self._cache: dict[str, RobotsRules | str | None] = {}   # str = reason it is unavailable
         self._lock = threading.Lock()
 
-    def _load(self, base: str) -> RobotFileParser | bool:
+    def _load(self, base: str) -> RobotsRules | str | None:
         try:
             resp = self.client.get(f"{base}/robots.txt", timeout=15)
         except httpx.HTTPError as exc:
-            log.warning("robots.txt unreachable for %s (%s); skipping site this run", base, exc)
-            return False
+            return f"robots.txt could not be read ({exc.__class__.__name__}); will retry next run"
         if resp.status_code in (401, 403):
-            return False
+            return f"site refuses automated access (robots.txt returned HTTP {resp.status_code})"
         if resp.status_code >= 500:
-            return False
+            return f"robots.txt returned HTTP {resp.status_code}; will retry next run"
         if resp.status_code >= 400:
-            return True
-        rp = RobotFileParser()
-        rp.parse(resp.text.splitlines())
-        return rp
+            return None   # no robots.txt: no restrictions
+        return RobotsRules.parse(resp.text)
 
-    def allowed(self, url: str) -> bool:
+    def check(self, url: str) -> None:
+        """Raise if robots.txt does not allow this URL."""
         parts = urlsplit(url)
         base = f"{parts.scheme}://{parts.netloc}"
         with self._lock:
             if base not in self._cache:
                 self._cache[base] = self._load(base)
             rules = self._cache[base]
-        if isinstance(rules, bool):
-            return rules
-        return rules.can_fetch(self.user_agent, url)
+        if rules is None:
+            return
+        if isinstance(rules, str):
+            raise RobotsUnavailable(rules)
+        decision = rules.decide(self.token, url)
+        if not decision.allowed:
+            raise RobotsDisallowed(f"robots.txt forbids this URL ({decision.rule}, group '{decision.group}')")
 
-    def crawl_delay(self, url: str) -> float:
-        parts = urlsplit(url)
-        rules = self._cache.get(f"{parts.scheme}://{parts.netloc}")
-        if isinstance(rules, RobotFileParser):
-            delay = rules.crawl_delay(self.user_agent)
-            return float(delay) if delay else 0.0
-        return 0.0
+    def allowed(self, url: str) -> bool:
+        try:
+            self.check(url)
+        except FetchError:
+            return False
+        return True
 
 
 class Fetcher:
@@ -113,8 +119,7 @@ class Fetcher:
         self.client.close()
 
     def fetch(self, url: str, etag: str | None = None, last_modified: str | None = None) -> FetchResult:
-        if not self.robots.allowed(url):
-            raise RobotsDisallowed(f"robots.txt does not allow fetching {url}")
+        self.robots.check(url)
         headers = {}
         if etag:
             headers["If-None-Match"] = etag

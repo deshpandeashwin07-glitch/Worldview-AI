@@ -61,7 +61,9 @@ small model running locally through [Ollama](https://ollama.com).
 | `python -m worldview collect` | Collect once from every active source |
 | `python -m worldview collect --source krebs` | Collect from one source (repeat `--source` for more) |
 | `python -m worldview sources` | Health of every source: articles, failures, last status |
-| `python -m worldview latest` | The 20 most recent articles collected |
+| `python -m worldview latest` | The 20 most recent articles collected (`~` marks a date the source did not give) |
+| `python -m worldview diagnose sebi` | Fetch one source and explain robots.txt, parsing and dates (stores nothing) |
+| `python -m worldview redact` | Remove PAN / Aadhaar numbers from articles already stored |
 | `python -m pytest -q` | Run all tests |
 
 Use `.\.venv\Scripts\python.exe` in place of `python` unless the virtual environment is activated
@@ -101,7 +103,9 @@ worldview-ai/
 
 ## Rules the system follows
 
-- Respects robots.txt (cannot be switched off), never bypasses paywalls or logins.
+- Respects robots.txt using the official standard (RFC 9309); cannot be switched off. Sites
+  that refuse bots (robots.txt HTTP 401/403) are not collected. Never bypasses paywalls or logins.
+- Removes Indian PAN and Aadhaar numbers from titles and summaries before storing (DPDP Act).
 - Stores links, metadata and permitted content with the original source and publication date.
 - Newsletter and dashboard show short summaries plus links, never copied article text.
 - Never invents information: if an article cannot be accessed, it says so.

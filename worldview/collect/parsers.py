@@ -14,7 +14,7 @@ from typing import Callable
 
 import feedparser
 
-from worldview.collect.normalise import clean_text, parse_iso_date, struct_to_datetime
+from worldview.collect.normalise import clean_text, parse_iso_date, parse_loose_date, struct_to_datetime
 
 SUMMARY_MAX_CHARS = 1200
 
@@ -47,6 +47,9 @@ def parse_feed(body: bytes, base_url: str = "") -> list[RawItem]:
             continue  # an item without a link or title cannot be cited
         summary = e.get("summary") or e.get("description")
         published = struct_to_datetime(e.get("published_parsed") or e.get("updated_parsed"))
+        if published is None:
+            raw_date = e.get("published") or e.get("updated") or e.get("pubdate") or e.get("dc_date")
+            published = parse_loose_date(raw_date)
         items.append(RawItem(
             url=link.strip(),
             title=title,

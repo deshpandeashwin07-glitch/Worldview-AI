@@ -2,7 +2,7 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
-from worldview.collect.fetcher import Fetcher, RobotsDisallowed
+from worldview.collect.fetcher import Fetcher, RobotsDisallowed, RobotsUnavailable
 from worldview.collect.runner import collect
 from worldview.db import models
 from worldview.db.session import init_db, make_session_factory
@@ -106,7 +106,7 @@ def test_robots_unreachable_means_do_not_fetch():
             return httpx.Response(503)
         return httpx.Response(200, content=b"x")
     f = make_fetcher(web)
-    with pytest.raises(RobotsDisallowed):
+    with pytest.raises(RobotsUnavailable):
         f.fetch("https://example.com/feed")
 
 
@@ -191,3 +191,15 @@ def test_full_text_search_finds_collected_article(setup):
     with factory() as s:
         hits = s.execute(text("SELECT title FROM articles_fts WHERE articles_fts MATCH 'vpn'")).scalars().all()
     assert hits == ["Zero-day exploited in VPN appliances"]
+
+
+def test_identifiers_are_removed_before_storage(setup):
+    cfg, factory = setup
+    web = FakeWeb({src_url(cfg, "krebs"): rss(("Order against ABC Ltd (PAN: AAACU1234K)", "https://krebsonsecurity.com/pan"))})
+    collect(cfg, factory, only=["krebs"], fetcher=make_fetcher(web), use_lock=False)
+    with factory() as s:
+        art = s.scalars(select(models.Article)).one()
+    assert "AAACU1234K" not in art.title and "[PAN removed]" in art.title
+    with factory() as s:
+        from sqlalchemy import text
+        assert s.execute(text("SELECT count(*) FROM articles_fts WHERE articles_fts MATCH 'AAACU1234K'")).scalar() == 0
