@@ -1,27 +1,25 @@
-"""Group related articles from different sources into topics, without AI.
+"""Group copies of the same story from different sources into topics, without AI.
 
-A topic is one development (for example "MegaBank data breach") followed across
-sources and days. Wrongly joining two stories is worse than leaving one story
-split (it inflates source counts), so the rules are strict:
+CURRENT MODE: STRICT. Four hand reviews on real articles showed that headline
+word rules cannot tell "same event" from "same subject" reliably: every
+looser rule that kept more stories together also joined separate stories
+(wrongly inflating source counts). Joining two stories is worse than splitting
+one, so by default two articles only match when they are copies or the same
+headline reworded:
 
-Two ARTICLES match when, within 48 hours of each other, their headlines share:
-- at least two words (compared as word stems), and
-- a "who/what" anchor: a name or number that is not an ordinary word
-  (Canada, MegaBank, React2Keys, 182), and
-- an event word that says what happened ("shuts", "fined", "cyberattack"), and
-- enough of the shorter headline, weighted by rarity (overlap at least 0.30).
-Or, without the event word, the same headline reworded: overlap at least 0.60
-with four or more shared words. A shared company name alone ("Apple ...") or a
-shared theme alone ("hackers exploit ...") is never enough.
-Articles from the same source need a closer match (overlap 0.45), and sources marked
-`group_own_items: false` (AWS announcements, SEBI notices, arXiv) never match
-their own items: each notice is separate unless another source covers it.
+- published within 48 hours of each other,
+- sharing four or more headline words (compared as word stems), and
+- covering at least 60% of the shorter headline, weighted by rarity.
 
-An article joins a topic when it matches a member directly. In a topic of
-three or more articles it must match at least two members, so one loosely
-related article cannot pull in a different story. Topics that turn out to be
-the same development are merged when at least two article pairs across them
-match (one pair when either topic is a single article).
+Articles from the same source need a closer match, and sources marked
+`group_own_items: false` (AWS, SEBI, RBI, arXiv) appear at most once per topic.
+A newcomer must match at least half of a topic's articles, and a merge must
+satisfy the same rule for every article, so one loosely related article can
+never pull a different story in.
+
+`strict=False` also accepts a shared name + event word (kept for comparison;
+it failed the must-apart checks). A meaning-based comparison is the planned
+next step.
 
 Shopping round-ups and horoscopes are left out (recorded once per article).
 Regulator boilerplate ("Adjudication Order in the matter of") is ignored.
@@ -53,7 +51,7 @@ EVENT_MATCH = 0.30               # headline overlap needed with a shared anchor 
 REWORD_MATCH = 0.60              # overlap needed without them ...
 REWORD_SHARED_WORDS = 4          # ... plus this many shared headline words
 SAME_SOURCE_MATCH = 0.45         # same outlet: needs a closer match
-QUORUM_FROM_SIZE = 3             # topics this big need two matching members
+QUORUM_SHARE = 0.5               # a newcomer must match at least half of a topic's articles
 OPEN_FOR = timedelta(days=3)
 LOOKBACK = timedelta(days=7)
 
@@ -90,8 +88,9 @@ class Matcher:
     """Decides whether two articles are about the same development."""
 
     def __init__(self, separate_sources: set[str] | None = None, idf: dict | None = None,
-                 default_idf: float = 1.0):
+                 default_idf: float = 1.0, strict: bool = True):
         self.separate = separate_sources or set()
+        self.strict = strict
         self.idf = idf or {}
         self.default_idf = default_idf
 
@@ -109,7 +108,7 @@ class Matcher:
         if len(shared) < MIN_SHARED_HEADLINE_WORDS:
             return 0.0
         overlap = self._weight(shared) / max(min(self._weight(a.headline), self._weight(b.headline)), 1e-9)
-        if (a.anchors & b.anchors) and (a.events & b.events):
+        if not self.strict and (a.anchors & b.anchors) and (a.events & b.events):
             need = EVENT_MATCH
         elif len(shared) >= REWORD_SHARED_WORDS:
             need = REWORD_MATCH
@@ -126,11 +125,18 @@ def importance(source_count: int, article_count: int, last_seen: datetime, now: 
 
 
 def _accepts(matches: int, size: int) -> bool:
-    return matches >= (2 if size >= QUORUM_FROM_SIZE else 1)
+    """A newcomer must match at least half of the topic's articles (at least one)."""
+    return matches >= max(1, math.ceil(size * QUORUM_SHARE))
+
+
+def _source_conflict(it: "_Item", mem: list["_Item"], matcher: "Matcher") -> bool:
+    """Sources whose items must stay separate may appear only once in a topic."""
+    return it.source_key in matcher.separate and any(m.art.source_id == it.art.source_id for m in mem)
 
 
 def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, rebuild: bool = False,
-                  separate_sources: set[str] | None = None, dry_run: bool = False) -> TopicSummary:
+                  separate_sources: set[str] | None = None, dry_run: bool = False,
+                  strict: bool = True) -> TopicSummary:
     """Place new articles in topics.
 
     rebuild: regroup the last 7 days (old topic rows are kept, marked merged).
@@ -154,7 +160,7 @@ def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, r
         ordinary = ordinary_words(window)
         heads = {a.id: headline_stems(a.title) for a in window}
         h_idf, h_default = build_idf([Counter(h) for h in heads.values()])
-        matcher = Matcher(separate_sources, h_idf, h_default)
+        matcher = Matcher(separate_sources, h_idf, h_default, strict=strict)
         items = {}
         for a in window:
             ev = event_words(a.title, a.summary, ordinary)
@@ -194,6 +200,8 @@ def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, r
             if target is None:
                 best, best_key = None, (0, 0.0)
                 for tid, mem in members.items():
+                    if _source_conflict(it, mem, matcher):
+                        continue
                     scores = [matcher.score(it, m) for m in mem]
                     hits = [x for x in scores if x > 0]
                     if _accepts(len(hits), len(mem)):
@@ -255,9 +263,11 @@ def _merge_topics(members: dict[int, list[_Item]], topics: dict, matcher: Matche
             for small in ids[i + 1:]:
                 if not members.get(small) or (big not in touched and small not in touched):
                     continue
-                hits = sum(1 for a in members[small] for b in members[big] if matcher.score(a, b) > 0)
-                need = 1 if min(len(members[small]), len(members[big])) == 1 else 2
-                if hits < need:
+                # Every article of the smaller topic must be acceptable to the bigger one on its own
+                # (same rule as joining), so a merge can never bypass the join rule.
+                if any(_source_conflict(a, members[big], matcher) or
+                       not _accepts(sum(1 for b in members[big] if matcher.score(a, b) > 0), len(members[big]))
+                       for a in members[small]):
                     continue
                 for it in members[small]:
                     it.art.topic_id = big

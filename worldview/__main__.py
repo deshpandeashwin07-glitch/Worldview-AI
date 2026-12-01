@@ -206,7 +206,7 @@ def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
         print(f"Skipped: {exc}")
         return 0
     if dry_run:
-        print("Dry run: nothing was saved.")
+        print("Dry run: topic groups and trends were not saved (routine database setup still runs).")
     print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.merged} merged, "
           f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides or horoscopes left out). "
           f"Trends: {n} daily counts updated.")

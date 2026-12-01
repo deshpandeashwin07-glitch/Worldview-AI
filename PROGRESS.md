@@ -256,3 +256,15 @@ two stories is worse than splitting one, so matching was redesigned around artic
 - Country adjectives come from a fixed list (no more eurozone -> EU); more vague trend words removed
 - A day counts towards the trend baseline with collection in at least 8 different hours
 - 186 automated tests, including one realistic mix of every right and wrong group from the review
+
+Fourth laptop review (2026-12-01): the pair-based rules kept more stories together but joined
+separate ones (36% of sampled topics right; 5 of 13 must-apart checks). Comparing all four
+versions on the same database: must-together went 8 -> 14 -> 18 -> 22 of 30 while must-apart went
+11 -> 9 -> 5 -> 5 of 13. Headline word rules cannot tell "same event" from "same subject".
+Decision: STRICT mode by default. Topics only group copies and reworded headlines (4+ shared
+words, 60% overlap); a newcomer must match half the topic; merges obey the same rule per article
+(closes the merge gap); AWS/SEBI/RBI/arXiv items appear at most once per topic. Source counts are
+therefore conservative (stories are split rather than wrongly joined). Must-apart cases are hard
+tests; must-together cases are marked expected-to-fail until meaning comparison is added.
+Next: a small free local text-comparison model (needs the owner's approval to download).
+- 183 automated tests pass, 4 expected failures (must-together, strict mode)
