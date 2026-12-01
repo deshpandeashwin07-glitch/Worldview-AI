@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from worldview.collect.fetcher import (Fetcher, FetchError, FetchResult, RobotsDisallowed,
                                        RobotsUnavailable)
-from worldview.collect.normalise import canonical_url, redact_identifiers, sha256, title_hash
+from worldview.collect.normalise import canonical_url, parse_tz, redact_identifiers, sha256, title_hash
 from worldview.collect.parsers import PARSERS, ParseError, RawItem
 from worldview.config import Config
 from worldview.config import Source as SourceConfig
@@ -65,7 +65,7 @@ def _fetch_and_parse(fetcher: Fetcher, src: SourceConfig, etag: str | None,
     result = fetcher.fetch(src.url, etag, last_modified)
     if result.not_modified:
         return result, []
-    items = PARSERS[src.parser](result.body, result.final_url)
+    items = PARSERS[src.parser](result.body, result.final_url, parse_tz(src.timezone))
     return result, items[: src.max_items]
 
 
@@ -226,3 +226,46 @@ def _record(factory: sessionmaker[Session], src: SourceConfig, fut, now: datetim
         run.finished_at = datetime.now(timezone.utc)
         s.add(run)
     return outcome
+
+
+def refresh_dates(config: Config, factory: sessionmaker[Session], keys: list[str],
+                  fetcher: Fetcher | None = None) -> dict[str, str]:
+    """Re-read sources in full and correct publication dates of stored articles.
+
+    Matches on the article link and never deletes anything; articles that have
+    dropped off the feed keep their current date.
+    """
+    coll = config.settings["collection"]
+    own = fetcher is None
+    fetcher = fetcher or Fetcher(coll["user_agent"], coll["request_timeout_seconds"])
+    report: dict[str, str] = {}
+    try:
+        for key in keys:
+            src = next((x for x in config.sources if x.key == key), None)
+            if not src:
+                report[key] = "unknown source"
+                continue
+            try:
+                result = fetcher.fetch(src.url)          # no ETag: always the full feed
+                items = PARSERS[src.parser](result.body, result.final_url, parse_tz(src.timezone))
+            except (FetchError, ParseError) as exc:
+                report[key] = f"not refreshed - {exc}"
+                continue
+            dates = {sha256(canonical_url(i.url)): i.published_at for i in items if i.published_at}
+            fixed = 0
+            with session_scope(factory) as s:
+                stmt = (select(models.Article).join(models.Source)
+                        .where(models.Source.key == key, models.Article.url_hash.in_(list(dates))))
+                for art in s.scalars(stmt):
+                    new = dates[art.url_hash]
+                    old = art.published_at
+                    if old is not None and old.tzinfo is None:
+                        old = old.replace(tzinfo=timezone.utc)
+                    if old != new or art.published_at_estimated:
+                        art.published_at, art.published_at_estimated = new, False
+                        fixed += 1
+            report[key] = f"{len(items)} items in feed, {fixed} stored dates corrected"
+    finally:
+        if own:
+            fetcher.close()
+    return report

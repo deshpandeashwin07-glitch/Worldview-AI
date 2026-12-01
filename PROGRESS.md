@@ -74,8 +74,8 @@ Built:
   source within 3 days is stored but linked to the first copy (it counts as corroboration)
 - Source health per run (collection_runs table) and per source (last status, failures)
 - Commands: `collect`, `sources`, `latest`
-- 71 candidate sources in config/sources.yaml (10 starter + 61 expansion), all `verified: false`
-- 70 automated tests
+- 72 candidate sources in config/sources.yaml (60 enabled after the first laptop runs), all `verified: false`
+- 74 automated tests
 
 First laptop run (2026-12-01): 2,637 articles from 59 of 71 sources in 47 s, peak memory about
 85 MB; second run added 13 (duplicate protection works). Fixes made after it:
@@ -88,9 +88,20 @@ First laptop run (2026-12-01): 2,637 articles from 59 of 71 sources in 47 s, pea
   refuses bots (HTTP 403): marketwatch, wsj_world, business_standard, moneycontrol, pib_india
 - New `diagnose` command explains a single source
 
+Second laptop run (2026-12-01): 74 tests; findings and fixes:
+- Aadhaar rule matched figures in an RBI bond-auction table -> now needs a valid Verhoeff check
+  digit AND the word Aadhaar/UID nearby (test added)
+- RBI publishes Indian times without a zone -> per-source `timezone` setting (+05:30 for RBI, SEBI)
+- Stored dates are corrected in place with `refresh-dates` (matches by link, deletes nothing)
+  instead of deleting and re-collecting
+- Also disabled after reading their robots.txt: arxiv_ai API (Disallow: /), cisa_kev and
+  cisa_advisories (HTTP 403 to bots), the_register (Disallow: /), un_news (Disallow: */news/).
+  arXiv is now collected through its RSS feed (arxiv_rss)
+- `latest` shows "~" before estimated dates without hiding a digit
+
 Deferred: full article text extraction (trafilatura) moves to Phase 4, where the analysis needs it.
 
 Gate to finish Phase 2:
-- [x] All tests pass in the cloud (70)
+- [x] All tests pass in the cloud (74)
 - [ ] Real collection on the laptop; broken sources disabled, working ones marked verified
 - [ ] 24 hours of hourly collection without errors (runs with Phase 6 scheduling, or manually)

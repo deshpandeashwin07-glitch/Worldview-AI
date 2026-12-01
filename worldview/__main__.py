@@ -124,7 +124,7 @@ def cmd_latest(cfg, limit: int) -> int:
     for art, src in rows:
         when = art.published_at.strftime("%Y-%m-%d %H:%M") if art.published_at else "unknown"
         if art.published_at_estimated:
-            when = "~" + when[1:]   # "~" marks a date the source did not supply
+            when = "~" + when       # "~" marks a date the source did not supply
         print(f"{when} | {src[:22]:<22} | {art.title[:90]}")
     return 0
 
@@ -147,9 +147,19 @@ def cmd_redact(cfg) -> int:
     return 0
 
 
+def cmd_refresh_dates(cfg, keys: list[str]) -> int:
+    from worldview.collect.runner import refresh_dates
+    from worldview.db.session import init_db, make_session_factory
+
+    for key, line in refresh_dates(cfg, make_session_factory(init_db(cfg)), keys).items():
+        print(f"{key}: {line}")
+    return 0
+
+
 def cmd_diagnose(cfg, key: str) -> int:
     """Fetch one source and explain what happens, without storing anything."""
     from worldview.collect.fetcher import Fetcher, FetchError
+    from worldview.collect.normalise import parse_tz
     from worldview.collect.parsers import PARSERS, ParseError
     import feedparser
 
@@ -169,7 +179,7 @@ def cmd_diagnose(cfg, key: str) -> int:
         fetcher.close()
     print(f"HTTP {result.status}, {len(result.body):,} bytes, final URL {result.final_url}")
     try:
-        items = PARSERS[src.parser](result.body, result.final_url)
+        items = PARSERS[src.parser](result.body, result.final_url, parse_tz(src.timezone))
     except ParseError as exc:
         print(f"Parse:  FAILED - {exc}\nFirst 300 bytes: {result.body[:300]!r}")
         return 0
@@ -196,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     col = sub.add_parser("collect", help="collect from sources once")
     col.add_argument("--source", action="append", help="only this source key (repeatable)")
     sub.add_parser("sources", help="show source health")
+    rd = sub.add_parser("refresh-dates", help="correct stored publication dates from the live feed")
+    rd.add_argument("sources", nargs="+", help="source keys, e.g. sebi rbi_press")
     sub.add_parser("redact", help="remove PAN/Aadhaar numbers from already stored articles")
     diag = sub.add_parser("diagnose", help="fetch one source and explain the result (stores nothing)")
     diag.add_argument("source", help="source key, e.g. sebi")
@@ -223,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_collect(cfg, args.source)
         if args.command == "sources":
             return cmd_sources(cfg)
+        if args.command == "refresh-dates":
+            return cmd_refresh_dates(cfg, args.sources)
         if args.command == "redact":
             return cmd_redact(cfg)
         if args.command == "diagnose":

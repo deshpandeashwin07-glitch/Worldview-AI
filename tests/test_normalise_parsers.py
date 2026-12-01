@@ -102,6 +102,44 @@ def test_feed_with_nonstandard_date_gets_real_date():
 
 def test_pan_and_aadhaar_are_removed():
     from worldview.collect.normalise import redact_identifiers
-    out = redact_identifiers("Order against X (PAN: AAACU1234K); Aadhaar 2345 6789 0123; in 2026 2027")
-    assert "AAACU1234K" not in out and "2345 6789 0123" not in out
+    out = redact_identifiers("Order against X (PAN: AAACU1234K); Aadhaar 2341 2341 2346; in 2026 2027")
+    assert "AAACU1234K" not in out and "2341 2341 2346" not in out
     assert "[PAN removed]" in out and "2026 2027" in out
+
+
+def test_aadhaar_needs_check_digit_and_context():
+    from worldview.collect.normalise import redact_identifiers, verhoeff_valid
+    valid = "234123412346"           # passes the Verhoeff check
+    assert verhoeff_valid(valid) and not verhoeff_valid("234123412345")
+    spaced = f"{valid[:4]} {valid[4:8]} {valid[8:]}"
+    assert "[Aadhaar removed]" in redact_identifiers(f"Aadhaar No. {spaced} was misused")
+    # Same digits in a bond-auction table without the word Aadhaar are left alone.
+    table = f"State Development Loans: notified amount {spaced} accepted 2026 2027"
+    assert redact_identifiers(table) == table
+    # The word Aadhaar nearby but an invalid check digit: left alone.
+    assert redact_identifiers("Aadhaar 2341 2341 2345") == "Aadhaar 2341 2341 2345"
+
+
+def test_source_timezone_applies_only_to_zoneless_dates():
+    from worldview.collect.normalise import parse_tz
+    ist = parse_tz("+05:30")
+    body = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>RBI</title>'
+            b'<item><title>A</title><link>https://rbi/a</link><pubDate>Tue, 01 Dec 2026 16:40:00</pubDate></item>'
+            b'<item><title>B</title><link>https://rbi/b</link><pubDate>Tue, 01 Dec 2026 16:40:00 +0000</pubDate></item>'
+            b'<item><title>C</title><link>https://rbi/c</link><pubDate>30 Nov, 2026 +0530</pubDate></item>'
+            b'</channel></rss>')
+    a, b, c = parse_feed(body, "", ist)
+    assert a.published_at.isoformat() == "2026-12-01T11:10:00+00:00"   # IST wall clock -> UTC
+    assert b.published_at.isoformat() == "2026-12-01T16:40:00+00:00"   # stated zone wins
+    assert c.published_at.isoformat() == "2026-11-29T18:30:00+00:00"
+
+
+def test_bad_timezone_rejected(config_dir):
+    import yaml
+    from worldview.config import ConfigError, load_config
+    p = config_dir / "sources.yaml"
+    d = yaml.safe_load(p.read_text())
+    d["sources"][0]["timezone"] = "India"
+    p.write_text(yaml.safe_dump(d))
+    with pytest.raises(ConfigError, match="time zone"):
+        load_config(config_dir)

@@ -10,6 +10,7 @@
 #   verified     set to true only after Phase 2 testing on the real network
 #   parser       feed (RSS/Atom, default) | cisa_kev   - how to read the response
 #   max_items    most items stored per run (default 200)
+#   timezone     zone for dates the source gives without one, e.g. "+05:30" (default UTC)
 #
 # Phase 1 ships the 10 starter sources for Phase 2. The full candidate list
 # (95 sources) lives in the plan document and is added after testing.
@@ -91,7 +92,8 @@ sources:
     country: US
     licence: open
     reliability: 1.0
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: cisa.gov returns HTTP 403 for robots.txt to our collector (site refuses bots)."
     verified: false
 
   - key: arxiv_ai
@@ -103,7 +105,8 @@ sources:
     licence: open
     reliability: 0.8
     min_seconds_between_requests: 3   # arXiv's polite-use rule
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: export.arxiv.org robots.txt has 'Disallow: /' for all bots. Replaced by arxiv_rss."
     verified: false
 
   - key: cnbc_top
@@ -193,7 +196,8 @@ sources:
     country: null
     licence: open
     reliability: 0.9
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: robots.txt disallows */news/ for all bots."
     verified: false
 
   - key: the_hindu_intl
@@ -495,7 +499,8 @@ sources:
     country: US
     licence: open
     reliability: 1.0
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: cisa.gov returns HTTP 403 for robots.txt to our collector."
     verified: false
 
   - key: ncsc_uk
@@ -639,7 +644,8 @@ sources:
     country: GB
     licence: open
     reliability: 0.8
-    enabled: true
+    enabled: false
+    notes: "Disabled 2026-12-01: robots.txt has 'Disallow: /' for all bots."
     verified: false
 
   - key: ieee_spectrum
@@ -748,6 +754,7 @@ sources:
     url: "https://www.rbi.org.in/pressreleases_rss.xml"
     categories: [business_finance]
     country: IN
+    timezone: "+05:30"     # publishes Indian times without a zone
     licence: open
     reliability: 1.0
     enabled: true
@@ -759,6 +766,7 @@ sources:
     url: "https://www.sebi.gov.in/sebirss.xml"
     categories: [business_finance]
     country: IN
+    timezone: "+05:30"     # publishes Indian times without a zone
     licence: open
     reliability: 1.0
     enabled: true
@@ -807,6 +815,19 @@ sources:
     reliability: 0.85
     enabled: true
     verified: false
+
+  - key: arxiv_rss
+    name: "arXiv RSS - AI, NLP, ML, Security (new papers)"
+    type: rss
+    url: "https://rss.arxiv.org/rss/cs.AI+cs.CL+cs.LG+cs.CR"
+    categories: [ai]
+    country: null
+    licence: open
+    reliability: 0.8
+    max_items: 150
+    enabled: true
+    verified: false
+    notes: "Daily feed of new papers; replaces the API source, which robots.txt forbids."
 
   # Example of a source that is refused in commercial mode (kept disabled as documentation).
   - key: guardian_api

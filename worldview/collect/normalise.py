@@ -153,12 +153,61 @@ def parse_loose_date(value: str | None) -> datetime | None:
 
 # Personal identifiers that must never be stored or published (DPDP Act).
 _PAN_RE = re.compile(r"\b[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z]\b")
-_AADHAAR_RE = re.compile(r"\b[2-9][0-9]{3}[ -][0-9]{4}[ -][0-9]{4}\b")
+_AADHAAR_RE = re.compile(r"\b([2-9][0-9]{3})[ -]?([0-9]{4})[ -]?([0-9]{4})\b")
+_AADHAAR_CONTEXT_RE = re.compile(r"aadhaa?r|\buid\b|uidai", re.IGNORECASE)
+AADHAAR_CONTEXT_CHARS = 40
+
+# Verhoeff check-digit tables (Aadhaar numbers end in a Verhoeff check digit).
+_V_D = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],
+        [4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],
+        [8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]]
+_V_P = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],
+        [9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]]
+
+
+def verhoeff_valid(number: str) -> bool:
+    c = 0
+    for i, ch in enumerate(reversed(number)):
+        c = _V_D[c][_V_P[i % 8][int(ch)]]
+    return c == 0
+
+
+def _aadhaar_sub(match: re.Match) -> str:
+    digits = "".join(match.groups())
+    text = match.string
+    window = text[max(0, match.start() - AADHAAR_CONTEXT_CHARS): match.end() + AADHAAR_CONTEXT_CHARS]
+    # Only a 12-digit number that passes the check digit AND sits next to the word
+    # Aadhaar/UID is treated as one; figures in tables are left alone.
+    if verhoeff_valid(digits) and _AADHAAR_CONTEXT_RE.search(window):
+        return "[Aadhaar removed]"
+    return match.group(0)
 
 
 def redact_identifiers(text: str | None) -> str | None:
-    """Replace Indian PAN and Aadhaar numbers with a placeholder."""
+    """Replace Indian PAN numbers, and Aadhaar numbers named as such, with a placeholder."""
     if not text:
         return text
     text = _PAN_RE.sub("[PAN removed]", text)
-    return _AADHAAR_RE.sub("[Aadhaar removed]", text)
+    return _AADHAAR_RE.sub(_aadhaar_sub, text)
+
+
+_ZONE_RE = re.compile(r"(\b(GMT|UTC|UT|Z|IST|[ECMP][SD]T)|[+-]\d{2}:?\d{2})\s*$")
+
+
+def has_zone(raw_date: str | None) -> bool:
+    """True when a date string states its time zone."""
+    if not raw_date:
+        return False
+    s_ = raw_date.strip()
+    return bool(_ZONE_RE.search(s_)) or bool(re.search(r"T\d{2}:\d{2}(:\d{2})?(\.\d+)?Z$", s_))
+
+
+def parse_tz(value: str | None) -> timezone:
+    """'+05:30' -> timezone(+5:30). Empty or 'UTC' -> UTC."""
+    if not value or value.upper() == "UTC":
+        return timezone.utc
+    m = re.fullmatch(r"([+-])(\d{2}):?(\d{2})", value.strip())
+    if not m:
+        raise ValueError(f"time zone must look like +05:30, got '{value}'")
+    sign = 1 if m.group(1) == "+" else -1
+    return timezone(sign * timedelta(hours=int(m.group(2)), minutes=int(m.group(3))))

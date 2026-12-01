@@ -45,6 +45,7 @@ class Source:
     min_seconds_between_requests: float = 0.0
     parser: str = "feed"
     max_items: int = 200        # cap per run (e.g. CISA KEV holds 1,000+ entries)
+    timezone: str = "UTC"       # zone of dates the source publishes without one, e.g. "+05:30"
     notes: str = ""
 
     def allowed_for(self, usage_mode: str) -> bool:
@@ -171,6 +172,7 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
                 min_seconds_between_requests=float(raw.get("min_seconds_between_requests", 0)),
                 parser=raw.get("parser") or "feed",
                 max_items=int(raw.get("max_items", 200)),
+                timezone=str(raw.get("timezone") or "UTC"),
                 notes=raw.get("notes", ""),
             )
         except KeyError as exc:
@@ -186,6 +188,11 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
             raise ConfigError(f"{where}: url must start with http:// or https://")
         if src.parser not in VALID_PARSERS:
             raise ConfigError(f"{where}: parser must be one of {sorted(VALID_PARSERS)}")
+        try:
+            from worldview.collect.normalise import parse_tz
+            parse_tz(src.timezone)
+        except ValueError as exc:
+            raise ConfigError(f"{where}: {exc}") from exc
         if src.max_items < 1:
             raise ConfigError(f"{where}: max_items must be at least 1")
         if not 0.0 <= src.reliability <= 1.0:

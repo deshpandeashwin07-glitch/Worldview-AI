@@ -203,3 +203,24 @@ def test_identifiers_are_removed_before_storage(setup):
     with factory() as s:
         from sqlalchemy import text
         assert s.execute(text("SELECT count(*) FROM articles_fts WHERE articles_fts MATCH 'AAACU1234K'")).scalar() == 0
+
+
+def test_refresh_dates_updates_in_place_and_keeps_missing(setup):
+    from worldview.collect.runner import refresh_dates
+    cfg, factory = setup
+    url = src_url(cfg, "rbi_press")
+    undated = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>'
+               b'<item><title>Old item</title><link>https://www.rbi.org.in/old</link></item>'
+               b'<item><title>New item</title><link>https://www.rbi.org.in/new</link></item></channel></rss>')
+    collect(cfg, factory, only=["rbi_press"], fetcher=make_fetcher(FakeWeb({url: undated})), use_lock=False)
+    dated = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>'
+             b'<item><title>New item</title><link>https://www.rbi.org.in/new</link>'
+             b'<pubDate>Tue, 01 Dec 2026 16:40:00</pubDate></item></channel></rss>')
+    report = refresh_dates(cfg, factory, ["rbi_press"], fetcher=make_fetcher(FakeWeb({url: dated})))
+    assert report["rbi_press"] == "1 items in feed, 1 stored dates corrected"
+    with factory() as s:
+        arts = {a.title: a for a in s.scalars(select(models.Article))}
+    assert len(arts) == 2                                         # nothing deleted
+    assert arts["New item"].published_at_estimated is False
+    assert arts["New item"].published_at.strftime("%Y-%m-%d %H:%M") == "2026-12-01 11:10"   # IST -> UTC
+    assert arts["Old item"].published_at_estimated is True        # not in feed: unchanged
