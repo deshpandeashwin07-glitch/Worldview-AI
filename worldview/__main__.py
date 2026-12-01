@@ -176,7 +176,7 @@ def cmd_run_cycle(cfg) -> int:
             p = process_articles(cfg, factory)
             t = assign_topics(factory, separate_sources=_separate_sources(cfg))
             compute_trends(factory)
-            a = assess_topics(factory)
+            a = assess_topics(factory, complete_keys=_complete_snippet_sources(cfg))
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         log.info("Cycle skipped: %s", exc)
@@ -194,6 +194,10 @@ def _separate_sources(cfg) -> set[str]:
     return {src.key for src in cfg.sources if not src.group_own_items}
 
 
+def _complete_snippet_sources(cfg) -> set[str]:
+    return {src.key for src in cfg.sources if src.snippet_complete}
+
+
 def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
     from worldview.db.session import init_db, make_session_factory
     from worldview.intel.assess import assess_topics
@@ -206,7 +210,7 @@ def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
         with HeavyJobLock(cfg.data_dir / "locks", "analyse"):
             t = assign_topics(factory, rebuild=rebuild, separate_sources=_separate_sources(cfg), dry_run=dry_run)
             n = 0 if dry_run else compute_trends(factory)
-            a = None if dry_run else assess_topics(factory)
+            a = None if dry_run else assess_topics(factory, complete_keys=_complete_snippet_sources(cfg))
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         return 0
@@ -247,7 +251,7 @@ def cmd_topics(cfg, limit: int, category: str | None, show_all: bool = False) ->
         for t in topics:
             flag = "  [possible differences to check]" if t.has_conflicts else ""
             print(f"[{t.importance:5.2f}] #{t.id} {t.title[:100]}{flag}")
-            print(f"        at least {t.source_count} sources, {t.article_count} articles · "
+            print(f"        at least {t.source_count} feeds, {t.article_count} articles · "
                   f"{names.get(t.category_id, 'no category')} · last {t.last_seen:%d %b %H:%M} UTC")
     return 0
 
@@ -275,7 +279,7 @@ def cmd_brief(cfg, topic_id: int) -> int:
             return 2
         print(a.headline)
         print("INTERNAL RESEARCH ONLY - quotes publishers' feed text; do not publish.")
-        print(f"Earliest/latest article in this group: {a.when_happened or 'unknown'}")
+        print(a.when_happened or "Article dates unknown")
         print(f"Countries mentioned: {a.where_happened or 'none identified'}")
         if a.executive_summary:
             print(f"\nSummary: {a.executive_summary}")

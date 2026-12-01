@@ -43,7 +43,7 @@ from worldview.publish import public_text
 
 log = logging.getLogger(__name__)
 
-RULES_VERSION = "2"           # bump when the rules change, so saved briefs are rebuilt
+RULES_VERSION = "3"           # bump when the rules change, so saved briefs are rebuilt
 SENTENCES_PER_ARTICLE = 1
 MAX_STATEMENTS = 24
 CONFLICTS_ENABLED = False
@@ -54,7 +54,13 @@ _ABBREV = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|St|No|Gen|Lt|Col|Sgt|Rep|Sen|Gov|I
 _FOOTER_RE = re.compile(r"\bThe post\b.*?\bappeared first on\b.*$|\[\s*(?:\.\.\.|\u2026)\s*\]|"
                         r"\b(?:Continue reading|Read more|Read the full story)\b.*$|"
                         r"^(?:Welcome to|Good morning|Hello and welcome|In today's newsletter|This is)\b[^.]*?"
-                        r"\b(?:newsletter|briefing|edition)\b[^.]*\.", re.IGNORECASE | re.DOTALL)
+                        r"\b(?:newsletter|briefing|edition)\b[^.]*\.|"
+                        r"^\s*Everything you need to know\b[^.]*\.|"          # newsletter openers (Fortune)
+                        r"\bThis (?:article|story|post) (?:was |is )?(?:also |originally )?"
+                        r"(?:published|appeared|appears|ran) in\b[^.]*\bnewsletter\b[^.]*\.?",   # IEEE careers newsletter
+                        re.IGNORECASE | re.DOTALL)
+_CUT_OFF_END = re.compile(r"(?:\.\.\.|\u2026|[,;:\-\u2013]|\b(?:and|or|but|the|a|an|of|to|in|on|for|with|"
+                          r"by|at|from|as|that|which|who|its|their|his|her))\s*$", re.IGNORECASE)
 _PLACEHOLDER = "\u2063"     # invisible marker used while splitting
 _NUM = r"(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)"
 _SCALE = r"(?:\s*(million|billion|crore|lakh|thousand|mn|bn|cr))?"
@@ -82,17 +88,27 @@ def clean_snippet(text: str | None) -> str:
     return re.sub(r"\s+", " ", _FOOTER_RE.sub(" ", text or "")).strip()
 
 
-def sentences(text: str | None, limit: int = SENTENCES_PER_ARTICLE) -> list[str]:
-    """Complete sentences only: abbreviations don't split, cut-off endings are dropped."""
+def sentences(text: str | None, limit: int = SENTENCES_PER_ARTICLE, complete: bool = False) -> list[str]:
+    """Complete sentences only: abbreviations don't split, cut-off endings are dropped.
+
+    complete=True (feeds whose snippets are whole sentences without a final full
+    stop, e.g. The Hindu): the last part is kept without punctuation unless it
+    shows signs of being cut off ("...", a trailing "and"/"the"/comma). No
+    punctuation is ever added to the publisher's text.
+    """
     text = clean_snippet(text)
     if not text:
         return []
     protected = _ABBREV.sub(lambda m: m.group(0)[:-1] + _PLACEHOLDER, text)
     out = []
-    for part in _SENT_RE.split(protected):
+    parts = _SENT_RE.split(protected)
+    for i, part in enumerate(parts):
         part = part.replace(_PLACEHOLDER, ".").strip()
-        if len(part) <= 20 or not part.endswith((".", "!", "?", '"', "\u201d", "'")) or part.endswith("..."):
+        if len(part) <= 20 or part.endswith("...") or _CUT_OFF_END.search(part):
             continue          # too short, or cut off mid-sentence
+        terminated = part.endswith((".", "!", "?", '"', "\u201d", "'"))
+        if not terminated and not (complete and i == len(parts) - 1):
+            continue
         out.append(part)
     return out[:limit]
 
@@ -127,20 +143,45 @@ def find_conflicts(arts: list[models.Article], source_names: dict[int, str]) -> 
     return out
 
 
-def build_statements(arts: list[models.Article], source_names: dict[int, str]) -> list[dict]:
-    """Each source's own headline and first clean sentence, as attributed CLAIMs. Never merged."""
-    out, seen = [], set()
-    for a in sorted(arts, key=lambda x: (x.published_at or datetime.min, x.id)):
-        who = source_names.get(a.source_id, "?")
-        for text in [a.title] + sentences(a.summary):
-            text = (public_text(text) or "").strip()
-            key = (a.source_id, text.lower())
-            if len(text) < 10 or key in seen:
-                continue
-            seen.add(key)
-            out.append({"label": models.StatementLabel.claim, "text": text, "article_ids": [a.id],
-                        "attributed_to": who[:256]})
-    return out[:MAX_STATEMENTS]
+def build_statements(arts: list[models.Article], source_names: dict[int, str],
+                     complete_sources: set[int] | None = None) -> list[dict]:
+    """Each source's own headline and first clean sentence, as attributed CLAIMs. Never merged.
+
+    Every headline is always included; sentences are added (in article order)
+    only while there is room under MAX_STATEMENTS, so no article disappears.
+    """
+    complete_sources = complete_sources or set()
+    ordered = sorted(arts, key=lambda x: (x.published_at or datetime.min, x.id))
+    seen: set = set()
+
+    def item(a, text):
+        text = (public_text(text) or "").strip()
+        key = (a.source_id, text.lower())
+        if len(text) < 10 or key in seen:
+            return None
+        seen.add(key)
+        return {"label": models.StatementLabel.claim, "text": text, "article_ids": [a.id],
+                "attributed_to": source_names.get(a.source_id, "?")[:256], "order": a.id}
+
+    heads = {a.id: item(a, a.title) for a in ordered}
+    room = max(MAX_STATEMENTS - sum(1 for h in heads.values() if h), 0)
+    extra: dict[int, list] = {}
+    for a in ordered:
+        if room <= 0:
+            break
+        for sent in sentences(a.summary, complete=a.source_id in complete_sources):
+            it = item(a, sent)
+            if it and room > 0:
+                extra.setdefault(a.id, []).append(it)
+                room -= 1
+    out = []
+    for a in ordered:
+        if heads[a.id]:
+            out.append(heads[a.id])
+        out.extend(extra.get(a.id, []))
+    for o in out:
+        o.pop("order", None)
+    return out
 
 
 def _fingerprint(arts: list[models.Article]) -> str:
@@ -158,11 +199,13 @@ def _when(arts: list[models.Article]) -> str | None:
     return f"Earliest article in this group {fmt(first)}" + (f"; latest {fmt(last)}" if last != first else "")
 
 
-def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: datetime | None = None) -> AssessSummary:
+def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: datetime | None = None,
+                  complete_keys: set[str] | None = None) -> AssessSummary:
     now = now or datetime.now(timezone.utc)
     summary = AssessSummary()
     with session_scope(factory) as s:
         source_names = {r.id: r.name for r in s.scalars(select(models.Source))}
+        complete_sources = {r.id for r in s.scalars(select(models.Source)) if r.key in (complete_keys or set())}
         country_names = {c.id: c.name for c in s.scalars(select(models.Country))}
         topics = s.scalars(select(models.Topic).where(models.Topic.status == "active",
                                                       models.Topic.source_count >= min_sources)).all()
@@ -176,7 +219,7 @@ def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: dat
             if existing is not None and existing.based_on == fp:
                 summary.unchanged += 1
                 continue
-            _build_one(s, t, arts, existing, fp, source_names, country_names, summary)
+            _build_one(s, t, arts, existing, fp, source_names, country_names, summary, complete_sources)
             summary.built += 1
     log.info("Briefs: %d built, %d unchanged, %d topics with possible figure differences",
              summary.built, summary.unchanged, summary.conflicts)
@@ -184,8 +227,9 @@ def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: dat
 
 
 def _build_one(s: Session, t: models.Topic, arts: list[models.Article], existing, fp: str,
-               source_names: dict, country_names: dict, summary: AssessSummary) -> None:
-    statements = build_statements(arts, source_names)
+               source_names: dict, country_names: dict, summary: AssessSummary,
+               complete_sources: set[int] | None = None) -> None:
+    statements = build_statements(arts, source_names, complete_sources)
     conflicts = find_conflicts(arts, source_names) if CONFLICTS_ENABLED else {}
 
     countries = s.execute(select(models.ArticleCountry.country_id)

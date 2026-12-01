@@ -212,6 +212,7 @@ sources:
     reliability: 0.85
     enabled: true
     verified: true
+    snippet_complete: true   # summaries are whole sentences without a final full stop (checked 2026-12-01)
 
   - key: the_hindu_national
     name: "The Hindu - National"
@@ -223,6 +224,7 @@ sources:
     reliability: 0.85
     enabled: true
     verified: true
+    snippet_complete: true   # summaries are whole sentences without a final full stop (checked 2026-12-01)
 
   - key: indian_express
     name: "The Indian Express"

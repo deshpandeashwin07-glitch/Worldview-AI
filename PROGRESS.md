@@ -313,3 +313,10 @@ single-source CLAIM was attributed correctly. Changes:
   50 saved briefs are replaced on the next run; `brief` refuses to show an out-of-date brief and
   says INTERNAL RESEARCH ONLY
 - 193 automated tests
+- Laptop check of 15278e8: all 229 reports in 50 rebuilt briefs were one article's own words with
+  the right source (0 misattributions, 0 FACTs, 0 summaries). Follow-ups (RULES_VERSION 3):
+  Fortune's "Everything you need to know..." opener and IEEE's "also appeared in ... newsletter"
+  line removed; The Hindu's feeds (`snippet_complete: true`) keep whole sentences that have no
+  final full stop unless they look cut off (nothing is added to the text); every headline is
+  always shown and sentences fill the remaining room; `topics` says "feeds"
+- 196 automated tests

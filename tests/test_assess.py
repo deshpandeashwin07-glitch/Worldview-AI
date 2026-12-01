@@ -101,3 +101,31 @@ def test_rules_change_rebuilds_and_stale_brief_is_hidden(cfg, config_dir, capsys
     assert main(["--config-dir", str(config_dir), "brief", str(tid)]) == 2
     assert "out of date" in capsys.readouterr().out
     assert assess.assess_topics(factory).built == 1
+
+
+def test_newsletter_lines_removed_but_news_kept():
+    assert clean_snippet("Everything you need to know about AI today, in one email. Anthropic delayed its model.") \
+        == "Anthropic delayed its model."
+    assert clean_snippet("Engineers report record demand. This article also appeared in IEEE's careers newsletter.") \
+        == "Engineers report record demand."
+    news = "Regulators said everything you need to know about the fine will be published on Friday."
+    assert clean_snippet(news) == news            # only removed at the very start
+
+
+def test_complete_snippet_feeds_keep_unpunctuated_sentences():
+    hindu = "Netflix has been given three working days to remove the content, officials said"
+    assert sentences(hindu) == []                                  # unknown feed: could be cut off
+    assert sentences(hindu, complete=True) == [hindu]               # trusted feed: kept, nothing added
+    assert sentences("The minister said the plan would cover farmers and", complete=True) == []   # cut off
+    assert sentences("Officials confirmed the closure of the border crossing...", complete=True) == []
+
+
+def test_every_headline_kept_when_over_the_limit(monkeypatch):
+    import worldview.intel.assess as assess
+    monkeypatch.setattr(assess, "MAX_STATEMENTS", 5)
+    arts = [_A(i, i, f"Headline number {i} about the same event", f"Sentence number {i} explains what happened.", 10 - i)
+            for i in range(1, 8)]
+    st = build_statements(arts, {i: f"S{i}" for i in range(1, 8)})
+    heads = [x for x in st if x["text"].startswith("Headline")]
+    assert len(heads) == 7                       # all headlines, even above the limit
+    assert len(st) == 7                          # no room left for sentences
