@@ -1,0 +1,48 @@
+# Worldview AI - main settings.
+# Edit values here; no code changes needed. Secrets go in .env, never here.
+
+app:
+  name: "Worldview AI"
+  tagline: "One Intelligence Platform. A World of Information."
+  data_dir: "data"            # database, logs, reports live here
+  timezone: "Asia/Kolkata"
+
+usage:
+  # How collected content is used. "commercial" covers the newsletter campaign.
+  # Sources whose licence is "non_commercial" are refused when this is "commercial".
+  mode: "commercial"
+
+collection:
+  interval_minutes: 60        # hourly collection (Phase 6 schedules it)
+  request_timeout_seconds: 20
+  max_parallel_requests: 6    # keep low on 8 GB RAM
+  user_agent: "WorldviewAI/0.1 (research aggregator; respects robots.txt)"
+  respect_robots_txt: true    # never set to false
+  full_text_retention_days: 90  # full article text trimmed after this; metadata kept
+
+database:
+  # SQLite file inside data_dir. A full SQLAlchemy URL may be set instead,
+  # e.g. "postgresql+psycopg://user@localhost/worldview" after a RAM upgrade.
+  url: ""
+  filename: "worldview.db"
+
+ai:
+  # "none"   = no AI model; everything except written assessments still works.
+  # "ollama" = local model through Ollama (free). Enable after the Phase 1 benchmark.
+  provider: "none"
+  ollama:
+    base_url: "http://localhost:11434"
+    model: "qwen2.5:3b"       # candidate; final choice made by benchmark
+    timeout_seconds: 300
+    max_output_tokens: 600
+    temperature: 0.2
+
+resources:
+  # Only one heavy job (collection, AI batch, report) runs at a time.
+  heavy_job_lock: true
+  min_free_ram_gb_for_ai: 3.0 # AI batch waits if less RAM is free
+
+logging:
+  level: "INFO"
+  max_file_mb: 5
+  backup_count: 5

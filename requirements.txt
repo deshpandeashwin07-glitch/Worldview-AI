@@ -1,0 +1,12 @@
+# Worldview AI - Python dependencies
+# All packages are free and open source. No paid services.
+# Phase 1 (foundation). Later phases add their packages here, each tested first.
+
+SQLAlchemy>=2.0,<3.0      # database layer (SQLite now, PostgreSQL-ready)
+PyYAML>=6.0,<7.0          # editable config files
+python-dotenv>=1.0,<2.0   # loads secrets from .env (never committed)
+httpx>=0.27,<1.0          # HTTP client (Ollama now, collectors in Phase 2)
+psutil>=5.9,<8.0          # hardware / memory checks and benchmark
+
+# Development and testing
+pytest>=8.0,<10.0

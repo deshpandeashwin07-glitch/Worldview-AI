@@ -1,0 +1,138 @@
+# Worldview AI - information sources.
+#
+# Fields:
+#   key          unique short id
+#   type         rss | api | page   (page = no feed; checked only where robots.txt allows)
+#   licence      open           -> feed/API content may be summarised and linked
+#                headlines_only -> paywalled: store headline, date, link only
+#                non_commercial -> free terms forbid commercial use (refused in commercial mode)
+#   reliability  0.0 - 1.0 weight used in importance scoring (editable)
+#   verified     set to true only after Phase 2 testing on the real network
+#
+# Phase 1 ships the 10 starter sources for Phase 2. The full candidate list
+# (95 sources) lives in the plan document and is added after testing.
+
+sources:
+  - key: bbc_world
+    name: "BBC News - World"
+    type: rss
+    url: "https://feeds.bbci.co.uk/news/world/rss.xml"
+    categories: []            # general; tagged per article
+    country: GB
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: bbc_technology
+    name: "BBC News - Technology"
+    type: rss
+    url: "https://feeds.bbci.co.uk/news/technology/rss.xml"
+    categories: [technology]
+    country: GB
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: techcrunch
+    name: "TechCrunch"
+    type: rss
+    url: "https://techcrunch.com/feed/"
+    categories: [technology, ai, business_finance]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: mit_tech_review
+    name: "MIT Technology Review"
+    type: rss
+    url: "https://www.technologyreview.com/feed/"
+    categories: [ai, technology]
+    country: US
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: bleepingcomputer
+    name: "BleepingComputer"
+    type: rss
+    url: "https://www.bleepingcomputer.com/feed/"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: krebs
+    name: "Krebs on Security"
+    type: rss
+    url: "https://krebsonsecurity.com/feed/"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: cisa_kev
+    name: "CISA Known Exploited Vulnerabilities"
+    type: api
+    url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: arxiv_ai
+    name: "arXiv - AI, NLP, ML, Security papers"
+    type: api
+    url: "https://export.arxiv.org/api/query?search_query=cat:cs.AI+OR+cat:cs.CL+OR+cat:cs.LG+OR+cat:cs.CR&sortBy=submittedDate&sortOrder=descending&max_results=50"
+    categories: [ai]
+    country: null
+    licence: open
+    reliability: 0.8
+    min_seconds_between_requests: 3   # arXiv's polite-use rule
+    enabled: true
+    verified: false
+
+  - key: cnbc_top
+    name: "CNBC - Top News"
+    type: rss
+    url: "https://www.cnbc.com/id/100003114/device/rss/rss.html"
+    categories: [business_finance]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: edpb_news
+    name: "European Data Protection Board - News"
+    type: rss
+    url: "https://www.edpb.europa.eu/feed/news_en"
+    categories: [data_privacy]
+    country: EU
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  # Example of a source that is refused in commercial mode (kept disabled as documentation).
+  - key: guardian_api
+    name: "The Guardian Open Platform"
+    type: api
+    url: "https://content.guardianapis.com/search"
+    categories: []
+    country: GB
+    licence: non_commercial
+    reliability: 0.9
+    enabled: false
+    verified: false
+    notes: "Dropped: free developer terms are non-commercial; conflicts with newsletter use."

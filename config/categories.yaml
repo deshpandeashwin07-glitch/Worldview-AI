@@ -1,0 +1,34 @@
+# Intelligence categories. Add a new category by adding a block here.
+# "keywords" seed the rule-based tagger; "description" is used for
+# meaning-based tagging (Phase 3). Subtopics come from the project brief.
+
+categories:
+  - key: ai
+    name: "Artificial Intelligence"
+    description: "Generative AI, large language models, AI agents, AI research, startups, product launches, governance and regulation."
+    subtopics: [generative-ai, llms, ai-agents, ai-research, ai-startups, ai-product-launches, ai-governance, ai-regulation]
+    keywords: ["artificial intelligence", "generative ai", "large language model", "llm", "ai agent", "machine learning", "chatbot", "foundation model", "ai act", "openai", "anthropic", "deepmind"]
+
+  - key: cybersecurity
+    name: "Cybersecurity"
+    description: "Cyberattacks, data breaches, ransomware, zero-day vulnerabilities, security research and security regulation."
+    subtopics: [cyberattacks, data-breaches, ransomware, zero-days, security-research, infosec, security-regulation]
+    keywords: ["cyberattack", "data breach", "ransomware", "zero-day", "vulnerability", "cve-", "malware", "phishing", "hackers", "exploit", "cert-in", "cisa"]
+
+  - key: business_finance
+    name: "Business & Finance"
+    description: "Global companies, mergers and acquisitions, startup funding, venture capital, banking, fintech, stock markets and corporate developments."
+    subtopics: [global-companies, m-and-a, startup-funding, venture-capital, banking, fintech, stock-markets, corporate]
+    keywords: ["acquisition", "merger", "funding round", "series a", "series b", "venture capital", "ipo", "stock market", "shares", "earnings", "fintech", "bank", "sebi", "rbi"]
+
+  - key: technology
+    name: "Technology"
+    description: "Emerging technologies, scientific innovation, software, hardware launches, cloud computing, robotics and automation."
+    subtopics: [emerging-tech, science, software, hardware, cloud, robotics, automation]
+    keywords: ["semiconductor", "chip", "cloud computing", "robotics", "automation", "quantum", "software release", "smartphone", "data center", "5g"]
+
+  - key: data_privacy
+    name: "Data Privacy & Regulations"
+    description: "India's DPDP Act, GDPR, global privacy laws, government notifications, compliance frameworks and international regulatory developments."
+    subtopics: [dpdpa, gdpr, global-privacy, government-notifications, compliance-frameworks, international-regulation]
+    keywords: ["dpdp", "digital personal data protection", "gdpr", "data protection", "privacy", "data protection board", "edpb", "ico", "ccpa", "consent manager", "compliance"]
