@@ -282,3 +282,17 @@ Next: a small free local text-comparison model (needs the owner's approval to do
   a sample of newly collected articles is still needed). Date matching now finds full dates in
   the raw headline ("28-29 May 2026", "May 28", "October 19 and October 28, 2026"), so the verb
   "may" is not a month and "28 killed in October floods" keeps 28
+
+Assessments (rule-based, no AI) - `worldview/intel/assess.py`:
+- For each active topic with 2+ sources: statements from the opening sentences of feed snippets
+  (headline if none). The same statement from 2+ different sources is labelled FACT (meaning
+  corroborated); from one source CLAIM, attributed; the system's own notes ASSESSMENT
+- Differing figures (e.g. "5 million customers" vs "6 million customers") between sources are
+  stored as conflicts with source and time; a source updating its own figure is not a conflict;
+  percentages are ignored (too often about different things). Worded as "sources report
+  different figures ... may reflect updates over time"
+- "Why it matters" is left empty rather than invented; it is for the optional local AI step
+- Statements quote short feed snippets and are internal; newsletter text must be our own wording
+- Rebuilt only when a topic's articles change; `brief <topic id>` prints it; `topics` shows ids,
+  "at least N sources" and a flag for differing figures; `run-cycle` and `analyse` include it
+- 192 automated tests

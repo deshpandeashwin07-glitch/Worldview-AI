@@ -241,6 +241,8 @@ class Assessment(Base):
     ai_provider: Mapped[str] = mapped_column(String(32), default="none")
     ai_model: Mapped[str | None] = mapped_column(String(128))
     unsupported_flags: Mapped[list] = mapped_column(JSON, default=list)  # names/numbers not in sources
+    # Fingerprint of the articles this assessment was built from; rebuilt only when it changes.
+    based_on: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     statements: Mapped[list["Statement"]] = relationship(back_populates="assessment",

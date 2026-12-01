@@ -12,6 +12,7 @@
     python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
     python -m worldview analyse          group articles into topics and update trend counts
     python -m worldview topics           show the most important current topics
+    python -m worldview brief 123        labelled facts, claims and system notes for one topic
     python -m worldview trends           show what got unusual coverage on the last full day
     python -m worldview categories       articles per category and country
 """
@@ -162,6 +163,7 @@ def cmd_run_cycle(cfg) -> int:
     """One hourly cycle: collect, then process. Holds the heavy-job lock throughout."""
     from worldview.collect.runner import collect
     from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.assess import assess_topics
     from worldview.intel.topics import assign_topics
     from worldview.intel.trends import compute_trends
     from worldview.process.pipeline import process_articles
@@ -174,6 +176,7 @@ def cmd_run_cycle(cfg) -> int:
             p = process_articles(cfg, factory)
             t = assign_topics(factory, separate_sources=_separate_sources(cfg))
             compute_trends(factory)
+            assess_topics(factory)
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         log.info("Cycle skipped: %s", exc)
@@ -193,6 +196,7 @@ def _separate_sources(cfg) -> set[str]:
 
 def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
     from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.assess import assess_topics
     from worldview.intel.topics import assign_topics
     from worldview.intel.trends import compute_trends
     from worldview.utils.lock import HeavyJobLock, JobLocked
@@ -202,6 +206,7 @@ def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
         with HeavyJobLock(cfg.data_dir / "locks", "analyse"):
             t = assign_topics(factory, rebuild=rebuild, separate_sources=_separate_sources(cfg), dry_run=dry_run)
             n = 0 if dry_run else compute_trends(factory)
+            a = None if dry_run else assess_topics(factory)
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         return 0
@@ -210,6 +215,9 @@ def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
     print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.merged} merged, "
           f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides or horoscopes left out). "
           f"Trends: {n} daily counts updated.")
+    if a is not None:
+        print(f"Assessments: {a.built} built or updated, {a.unchanged} unchanged, "
+              f"{a.conflicts} topics where sources report different figures.")
     for title in t.skipped_titles[:10]:
         print(f"  left out: {title[:100]}")
     if len(t.skipped_titles) > 10:
@@ -238,9 +246,42 @@ def cmd_topics(cfg, limit: int, category: str | None, show_all: bool = False) ->
             print("No active topics yet. Run: python -m worldview analyse")
             return 0
         for t in topics:
-            print(f"[{t.importance:5.2f}] {t.title[:100]}")
-            print(f"        {t.source_count} sources, {t.article_count} articles · "
+            flag = "  [sources report different figures]" if t.has_conflicts else ""
+            print(f"[{t.importance:5.2f}] #{t.id} {t.title[:100]}{flag}")
+            print(f"        at least {t.source_count} sources, {t.article_count} articles · "
                   f"{names.get(t.category_id, 'no category')} · last {t.last_seen:%d %b %H:%M} UTC")
+    return 0
+
+
+def cmd_brief(cfg, topic_id: int) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.publish import citation
+
+    factory = make_session_factory(init_db(cfg))
+    labels = {"fact": "FACT (2+ sources)", "claim": "CLAIM (1 source)", "assessment": "ASSESSMENT (system)"}
+    with factory() as s:
+        t = s.get(models.Topic, topic_id)
+        a = s.scalar(select(models.Assessment).where(models.Assessment.topic_id == topic_id)
+                     .order_by(models.Assessment.id.desc()).limit(1))
+        if t is None or a is None:
+            print(f"No assessment for topic {topic_id}. Topics with 2+ sources get one: run analyse.")
+            return 2
+        print(a.headline)
+        print(f"When:  {a.when_happened or 'unknown'}")
+        print(f"Where: {a.where_happened or 'not identified'}")
+        if a.executive_summary:
+            print(f"\nSummary: {a.executive_summary}")
+        print()
+        for st in a.statements:
+            label = st.label.value if hasattr(st.label, "value") else st.label
+            who = "" if label == "assessment" else f"  [per {st.attributed_to}]"
+            print(f"- {labels[label]}: {st.text}{who}")
+        print("\nSources:")
+        names = {r.id: r.name for r in s.scalars(select(models.Source))}
+        for art in s.scalars(select(models.Article).where(models.Article.topic_id == topic_id)
+                             .order_by(models.Article.published_at)):
+            print(f"  {citation(art, names.get(art.source_id, '?'))}")
     return 0
 
 
@@ -402,6 +443,8 @@ def main(argv: list[str] | None = None) -> int:
     top.add_argument("--limit", type=int, default=15)
     top.add_argument("--category", help="category key, e.g. cybersecurity")
     top.add_argument("--all", action="store_true", help="include general news outside the 5 categories")
+    br = sub.add_parser("brief", help="labelled assessment for one topic (facts, claims, system notes)")
+    br.add_argument("topic_id", type=int)
     tr = sub.add_parser("trends", help="what is getting unusual coverage today")
     tr.add_argument("--type", dest="term_type", default="keyword", choices=["keyword", "category", "country"])
     tr.add_argument("--limit", type=int, default=15)
@@ -446,6 +489,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_analyse(cfg, args.rebuild, args.dry_run)
         if args.command == "topics":
             return cmd_topics(cfg, args.limit, args.category, args.all)
+        if args.command == "brief":
+            return cmd_brief(cfg, args.topic_id)
         if args.command == "trends":
             return cmd_trends(cfg, args.term_type, args.limit, args.today)
         if args.command == "categories":

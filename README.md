@@ -67,6 +67,7 @@ small model running locally through [Ollama](https://ollama.com).
 | `python -m worldview categories` | Articles per category and top countries, last 7 days |
 | `python -m worldview analyse` | Group articles into topics and update daily trend counts (`--rebuild` regroups) |
 | `python -m worldview topics` | Most important current topics in the 5 categories (`--category cybersecurity`, `--all`) |
+| `python -m worldview brief 123` | One topic's assessment: facts (2+ sources), claims (1 source, attributed) and system notes such as differing figures |
 | `python -m worldview trends` | Unusual coverage on the last full day (`--type keyword/category/country`, `--today`) |
 | `python -m worldview latest` | The 20 most recent stories (`~` marks a date the source did not give) |
 | `python -m worldview latest --category cybersecurity --country IN` | Filter by category and/or country |
