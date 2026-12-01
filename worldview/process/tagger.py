@@ -4,6 +4,11 @@ Each category's keywords (config/categories.yaml) are matched as whole words.
 Title matches count double. A category is assigned when its score reaches the
 category's min_score. The source's own declared categories add a small bonus,
 so a security blog needs less evidence to be tagged Cybersecurity.
+
+Keywords starting with "+" are supporting words (e.g. "fine", "compliance"):
+they add to the score only when at least one main keyword also matched, so a
+court fine or a tax-compliance story is not tagged Data Privacy on its own.
+Phrases under "exclude" (e.g. "West Bank") are ignored before matching.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ MAX_HITS_PER_KEYWORD = 2   # one word repeated many times should not dominate
 
 
 def _compile(keyword: str) -> re.Pattern:
+    keyword = keyword.lstrip("+")
     exact = keyword.startswith("=")
     word = keyword[1:] if exact else keyword
     prefix = word.endswith("*")
@@ -42,8 +48,15 @@ class CategoryScore:
 class CategoryTagger:
     def __init__(self, categories: list[Category]):
         self.categories = categories
-        self.patterns = {c.key: [(k, _compile(k)) for k in c.keywords] for c in categories}
+        self.patterns = {c.key: [(k, _compile(k), k.startswith("+")) for k in c.keywords] for c in categories}
         self.min_scores = {c.key: c.min_score for c in categories}
+        self.excludes = {c.key: [re.compile(r"(?<![\w])" + re.escape(e).replace(r"\ ", r"\s+") + r"(?![\w])",
+                                            re.IGNORECASE) for e in c.exclude] for c in categories}
+
+    def _strip(self, key: str, text: str) -> str:
+        for pat in self.excludes[key]:
+            text = pat.sub(" ", text)
+        return text
 
     def score(self, title: str, summary: str | None = None,
               source_categories: list[str] | None = None) -> list[CategoryScore]:
@@ -51,13 +64,20 @@ class CategoryTagger:
         hints = set(source_categories or [])
         results = []
         for cat in self.categories:
-            total, matched = 0.0, []
-            for kw, pat in self.patterns[cat.key]:
-                t_hits = min(len(pat.findall(title or "")), MAX_HITS_PER_KEYWORD)
-                s_hits = min(len(pat.findall(summary or "")), MAX_HITS_PER_KEYWORD)
+            t_text, s_text = self._strip(cat.key, title or ""), self._strip(cat.key, summary or "")
+            core = support = 0.0
+            matched = []
+            for kw, pat, supporting in self.patterns[cat.key]:
+                t_hits = min(len(pat.findall(t_text)), MAX_HITS_PER_KEYWORD)
+                s_hits = min(len(pat.findall(s_text)), MAX_HITS_PER_KEYWORD)
                 if t_hits or s_hits:
-                    total += t_hits * TITLE_WEIGHT + s_hits * SUMMARY_WEIGHT
-                    matched.append(kw.lstrip("="))
+                    points = t_hits * TITLE_WEIGHT + s_hits * SUMMARY_WEIGHT
+                    if supporting:
+                        support += points
+                    else:
+                        core += points
+                    matched.append(kw.lstrip("+="))
+            total = core + support if core else 0.0
             if total and cat.key in hints:
                 total += SOURCE_HINT_BONUS
             if total:

@@ -126,3 +126,101 @@ def test_publish_guard():
     assert citation(safe, "BBC") == "BBC, 1 Dec 2026 - https://ex.com/story"
     assert "link withheld" in citation(flagged, "SEBI")
     assert public_text("PAN AAACU1234K") == "PAN [PAN removed]"
+
+
+# ---- Regression cases from the first laptop review (2026-12-01) -------------------------------
+
+def _keys(tagger, title, summary=None, hints=None):
+    return [t.key for t in tagger.tag(title, summary, hints)]
+
+
+@pytest.mark.parametrize("title,summary,hints,wrong", [
+    ("GST changes from today: Automatic registration cancellation, new refund rules", "New compliance regulation for traders", [], "data_privacy"),
+    ("Washington couple's pigs, goats spark rat row; court backs $1k daily penalties", "Compliance with the order", [], "data_privacy"),
+    ("Anthropic's bombshell cryptography breakthrough is kind of fine, actually", None, [], "data_privacy"),
+    ("Wedding photographer misses events, court fines him", None, [], "data_privacy"),
+    ("Nvidia compliance chief, appointed to keep close eye on chip exports", None, [], "data_privacy"),
+    ("Why has the highway ministry proposed steep penalties for some vehicles", None, [], "data_privacy"),
+    ("Harmfulness Remains Linearly Decodable While Refusal Behavior Degrades under Benign Fine-Tuning",
+     "safety compliance of models", ["ai"], "data_privacy"),
+    ("Israeli extremists set fire to churches in West Bank, drawing outrage", None, [], "business_finance"),
+    ("Sons denied access to late father's bank locker; they approach court and win", None, [], "business_finance"),
+    ("Scientists urge end to impasse over UN climate reports", None, [], "technology"),
+    ("Many recent earthquakes are more coincidence than cause for concern, scientists say", None, [], "technology"),
+])
+def test_false_positives_from_laptop_review(tagger, title, summary, hints, wrong):
+    assert wrong not in _keys(tagger, title, summary, hints)
+
+
+@pytest.mark.parametrize("title,summary,hints,right", [
+    ("GDPRhub Academy: noyb launches GDPR learning platform", None, ["data_privacy"], "data_privacy"),
+    ("Where You Are Changes What You Get: How Geography Shapes Web Security and Privacy", None, ["ai"], "data_privacy"),
+    ("EDPB fines company for unlawful processing of personal data", None, [], "data_privacy"),
+    ("Tata Sons board backs listing amid Tata Trusts opposition", "Move towards a public listing", [], "business_finance"),
+    ("PNB, Bank of India hike MCLR from December 1", None, [], "business_finance"),
+    ("German startup Isar Aerospace to build heavy-lift rockets", None, [], "technology"),
+])
+def test_true_positives_still_tagged(tagger, title, summary, hints, right):
+    assert right in _keys(tagger, title, summary, hints)
+
+
+def test_keralam_counts_as_india():
+    assert "IN" in find_countries("Family alleges medical negligence in Keralam's Kannur hospital")
+
+
+# ---- Duplicate grouping --------------------------------------------------------------------
+
+def _src_ids(s, *keys):
+    return [s.scalar(select(models.Source.id).where(models.Source.key == k)) for k in keys]
+
+
+def test_copies_point_at_the_first_published_not_first_collected(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        a, b, c = _src_ids(s, "krebs", "bleepingcomputer", "securityweek")
+        # Collected in this order, but the third one was published first.
+        x = _add(s, a, "Army base Fort Hood shooting leaves three soldiers wounded", hours_ago=2).id
+        y = _add(s, b, "Fort Hood shooting leaves three soldiers wounded at army base", hours_ago=1).id
+        z = _add(s, c, "Three soldiers wounded in Fort Hood army base shooting", hours_ago=5).id
+    process_articles(cfg, factory)
+    with factory() as s:
+        assert s.get(models.Article, z).duplicate_of_id is None          # earliest is the original
+        assert s.get(models.Article, x).duplicate_of_id == z
+        assert s.get(models.Article, y).duplicate_of_id == z             # never a copy of a copy
+
+
+def test_explainers_are_not_linked_to_news(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        a, b = _src_ids(s, "bbc_world", "aljazeera")
+        news = _add(s, a, "Kim Jong Un arrives in China for talks with Xi Jinping", hours_ago=3).id
+        why = _add(s, b, "Why is Kim Jong Un arriving in China for talks with Xi Jinping now?", hours_ago=2).id
+    process_articles(cfg, factory)
+    with factory() as s:
+        assert s.get(models.Article, why).duplicate_of_id is None
+        assert s.get(models.Article, news).duplicate_of_id is None
+
+
+def test_window_is_checked_per_pair(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        a, b = _src_ids(s, "krebs", "bleepingcomputer")
+        old = _add(s, a, "Major outage hits cloud provider across Europe and Asia", hours_ago=24 * 5).id
+        new = _add(s, b, "Major outage hits cloud provider across Europe and Asia today", hours_ago=1).id
+    process_articles(cfg, factory)
+    with factory() as s:
+        assert s.get(models.Article, new).duplicate_of_id is None
+        assert s.get(models.Article, old).duplicate_of_id is None
+
+
+def test_reprocess_repairs_wrong_links(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        a, b = _src_ids(s, "krebs", "bleepingcomputer")
+        unrelated1 = _add(s, a, "Bank raises interest rates again", hours_ago=2).id
+        unrelated2 = _add(s, b, "Volcano erupts on remote island chain", hours_ago=1)
+        unrelated2.duplicate_of_id = unrelated1          # a bad link from an older version
+        u2 = unrelated2.id
+    process_articles(cfg, factory, reprocess=True)
+    with factory() as s:
+        assert s.get(models.Article, u2).duplicate_of_id is None

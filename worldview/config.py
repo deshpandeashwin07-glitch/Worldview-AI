@@ -62,6 +62,7 @@ class Category:
     keywords: list[str] = field(default_factory=list)
     subtopics: list[str] = field(default_factory=list)
     min_score: float = 2.0
+    exclude: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -140,7 +141,8 @@ def _parse_categories(data: dict[str, Any]) -> list[Category]:
                 key=raw["key"],
                 name=raw["name"],
                 description=raw.get("description", ""),
-                keywords=[k if k.startswith("=") else k.lower() for k in raw.get("keywords", [])],
+                keywords=[k if k.lstrip("+").startswith("=") else k.lower() for k in raw.get("keywords", [])],
+                exclude=[e.lower() for e in raw.get("exclude", [])],
                 subtopics=list(raw.get("subtopics", [])),
                 min_score=float(raw.get("min_score", 2.0)),
             )

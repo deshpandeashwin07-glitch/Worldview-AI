@@ -140,6 +140,16 @@ Built:
 - Commands: `process`, `process --reprocess`, `run-cycle` (collect + process), `categories`,
   `latest --category/--country/--all`
 - Database upgrades itself (new `processed_at` column)
-- 90 automated tests
+- 112 automated tests
 
-Next in Phase 3: laptop run, tune keywords on real articles.
+First laptop run (2026-12-01): 2,819 articles processed in 35 s (about 72 MB); tagging checked by
+hand on the newest 12 per category: Cybersecurity 12/12, AI 11/12, Business 10/12, Technology
+9/12, Data Privacy 2/12, India 10/10. Fixes made:
+- Supporting keywords ("+"): general words such as fine, penalty, compliance, regulation,
+  consent, surveillance, scientists, researchers, GitHub, bank only count alongside a main keyword
+- Excluded phrases per category (West Bank, bank locker, bank holiday ...) for Business
+- New Business phrases (public listing, MCLR, lending rates, tariffs, GDP); India adds "Keralam"
+- Duplicate grouping rewritten: the first PUBLISHED article is the original, every copy points
+  at it directly (no chains), the 3-day window is checked per pair, explainers / opinion /
+  "why ..." pieces are never linked to news, and `--reprocess` rebuilds all links
+- Every mistake from the review is now a regression test

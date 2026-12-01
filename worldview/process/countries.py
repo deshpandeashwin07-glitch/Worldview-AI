@@ -13,7 +13,7 @@ from collections import Counter
 # code -> words that indicate it. Extend freely.
 ALIASES: dict[str, list[str]] = {
     "IN": ["India", "Indian", "Indians", "New Delhi", "Delhi", "Mumbai", "Bengaluru", "Bangalore", "Chennai",
-           "Hyderabad", "Kolkata", "Pune", "Ahmedabad", "Maharashtra", "Karnataka", "Tamil Nadu", "Kerala",
+           "Hyderabad", "Kolkata", "Pune", "Ahmedabad", "Maharashtra", "Karnataka", "Tamil Nadu", "Kerala", "Keralam",
            "Gujarat", "Uttar Pradesh", "Andhra Pradesh", "Telangana", "Rajasthan", "Punjab", "Bihar", "Odisha",
            "West Bengal", "Assam", "Modi", "Lok Sabha", "Rajya Sabha", "MeitY", "SEBI", "RBI", "Sensex", "Nifty",
            "DPDP", "CERT-In", "UIDAI", "NSE", "BSE"],

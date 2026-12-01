@@ -4,6 +4,9 @@
 #   words and ignores case. Put "=" in front for an exact, case-sensitive match
 #   (e.g. "=AI" matches "AI" but not "ai" inside other words).
 #   A trailing "*" matches word starts (e.g. "ransom*" matches ransomware).
+#   Put "+" in front for a supporting word: it only counts when a main keyword
+#   also matched (e.g. "+fine*" helps a GDPR story but cannot tag a court fine alone).
+# exclude: phrases ignored before matching (e.g. "West Bank" for Business).
 # min_score: how strong the evidence must be before an article is tagged.
 #   Title matches count double. Default 2 (one title match, or two in the summary).
 
@@ -33,9 +36,12 @@ categories:
     subtopics: [global-companies, m-and-a, startup-funding, venture-capital, banking, fintech, stock-markets, corporate]
     keywords: ["acquisition*", "acquire*", "merger*", "takeover", "funding round", "raises $*", "raised $*", "series a", "series b",
                "series c", "seed round", "venture capital", "=VC", "ipo", "stock market*", "sensex", "nifty", "nasdaq",
-               "dow jones", "s&p 500", "shares", "earnings", "quarterly results", "revenue", "profit", "fintech", "bank*",
-               "=RBI", "=SEBI", "central bank", "interest rate*", "inflation", "repo rate", "valuation", "unicorn",
-               "startup*", "investor*", "bond*", "federal reserve", "ecb"]
+               "dow jones", "s&p 500", "shares", "earnings", "quarterly results", "revenue", "profit", "fintech", "+bank*",
+               "banking", "=RBI", "=SEBI", "central bank", "interest rate*", "inflation", "repo rate", "=MCLR",
+               "lending rate*", "valuation", "unicorn", "startup*", "investor*", "bond*", "federal reserve", "=ECB",
+               "public listing", "stock exchange listing", "backs listing", "approves listing", "listing plans",
+               "=GDP", "economy", "economic growth", "trade deal", "tariff*", "stamp duty"]
+    exclude: ["West Bank", "bank locker", "river bank", "blood bank", "food bank", "bank holiday"]
 
   - key: technology
     name: "Technology"
@@ -44,14 +50,17 @@ categories:
     keywords: ["semiconductor*", "chip*", "chipmaker*", "processor*", "cloud computing", "=AWS", "azure", "google cloud",
                "data cent*", "robot*", "automation", "quantum", "software", "open source", "smartphone*", "iphone",
                "android", "5g", "6g", "satellite*", "spacex", "electric vehicle*", "battery", "batteries", "wearable*",
-               "laptop*", "operating system", "developer*", "github", "browser", "app store", "scientist*", "researchers"]
+               "laptop*", "operating system", "+developer*", "+github", "browser", "app store", "+scientist*", "+researchers",
+               "rocket*", "aerospace", "space launch", "supercomputer*", "=GPU", "nvidia"]
 
   - key: data_privacy
     name: "Data Privacy & Regulations"
     description: "India's DPDP Act, GDPR, global privacy laws, government notifications, compliance frameworks and international regulatory developments."
     subtopics: [dpdpa, gdpr, global-privacy, government-notifications, compliance-frameworks, international-regulation]
     keywords: ["=DPDP", "dpdpa", "digital personal data protection", "=GDPR", "data protection", "privacy", "personal data",
-               "data protection board", "=EDPB", "=ICO", "=CCPA", "=CPRA", "consent manager*", "data fiduciar*",
-               "compliance", "regulator*", "regulation*", "data localisation", "data localization", "surveillance",
-               "consent", "children's data", "biometric*", "noyb", "=FTC", "dsar", "right to be forgotten", "fine*",
-               "penalt*", "ai act", "digital services act", "digital markets act", "meity", "it rules"]
+               "data privacy", "data protection board", "=EDPB", "=ICO", "=CCPA", "=CPRA", "consent manager*",
+               "data fiduciar*", "data principal*", "data localisation", "data localization", "children's data",
+               "biometric data", "noyb", "=DSAR", "right to be forgotten", "ai act", "digital services act",
+               "digital markets act", "data retention", "cookie consent", "privacy policy", "data broker*",
+               "+compliance", "+regulator*", "+regulation*", "+consent", "+surveillance", "+fine*", "+fined",
+               "+penalt*", "+=FTC", "+meity", "+it rules", "+biometric*", "+data breach*", "+watchdog"]
