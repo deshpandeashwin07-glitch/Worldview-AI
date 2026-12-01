@@ -513,6 +513,12 @@ def test_dates_are_not_shared_words(cfg):
     h = headline_stems("Minutes of the Board's discount rate meetings on October 19 and October 28, 2026")
     assert not {"october", "28", "19", "2026"} & h
     assert "28" in headline_stems("Floods leave 28 killed in Assam")
+    assert not {"28", "29", "2026"} & headline_stems("Meeting of 28-29 May 2026")
+    assert not {"28"} & headline_stems("Board meets May 28")
+    assert "28" in headline_stems("28 killed in October floods")
+    assert "may" not in headline_stems("Rates may rise") and "rat" in headline_stems("Rates may rise")
+    assert {"182", "bank"} <= headline_stems("Android malware targets 182 banks")
+    assert "november" in headline_stems("Ola Electric slips in November EV sales")
     t, _ = _topics_for(cfg, [
         ("federal_reserve", "Minutes of the Board's discount rate meetings on October 19 and October 28, 2026", None, 6),
         ("ecb_press", "Meeting of 28-29 October 2026", None, 5),

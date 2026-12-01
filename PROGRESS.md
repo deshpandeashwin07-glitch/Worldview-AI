@@ -277,3 +277,8 @@ Next: a small free local text-comparison model (needs the owner's approval to do
 - 188 automated tests pass, 4 expected failures (must-together, strict mode)
 - Reports must treat topic source counts as "at least N sources": strict grouping splits
   big stories, so counts are often too low and a story can appear more than once
+- Laptop check of 9cbb1d9 (2026-12-01): all 13 must-apart and 9 extra checks pass; real database
+  rebuilt with strict topics; random sample 24 of 25 right (96%), 0 wrong (existing articles, so
+  a sample of newly collected articles is still needed). Date matching now finds full dates in
+  the raw headline ("28-29 May 2026", "May 28", "October 19 and October 28, 2026"), so the verb
+  "may" is not a month and "28 killed in October floods" keeps 28

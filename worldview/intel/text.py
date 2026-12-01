@@ -144,31 +144,32 @@ def build_idf(bags: list[Counter]) -> tuple[dict[str, float], float]:
     return idf, math.log(1 + n) + 1.0
 
 
-_MONTH_WORDS = set("""january february march april may june july august september october november december
-jan feb mar apr jun jul aug sep sept oct nov dec""".split())
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+          r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?")
+_DAY = r"\d{1,2}(?:st|nd|rd|th)?(?:\s*[-\u2013]\s*\d{1,2}(?:st|nd|rd|th)?)?"
+_YEAR = r"(?:19|20)\d{2}"
+DATE_RE = re.compile(
+    rf"\b{_DAY}\s+(?:of\s+)?{_MONTH}(?:,?\s+{_YEAR})?\b"          # 28 October 2026, 28-29 May
+    rf"|\b{_MONTH}\s+{_DAY}(?:,?\s+{_YEAR})?\b"                   # October 28, 2026 / May 28
+    rf"|\b{_MONTH}\s+{_YEAR}\b"                                     # October 2026
+    rf"|\b{_YEAR}\b",                                                # 2026
+    re.IGNORECASE)
 
 
-def _date_positions(ws: list[str]) -> set[int]:
-    """Positions of date parts: month names, years 1900-2099, and day numbers next to a month."""
-    out = set()
-    for i, w in enumerate(ws):
-        if w in _MONTH_WORDS:
-            out.add(i)
-            for j in (i - 2, i - 1, i + 1, i + 2):
-                if 0 <= j < len(ws) and ws[j].isdigit() and 1 <= int(ws[j]) <= 31:
-                    out.add(j)
-        elif w.isdigit() and len(w) == 4 and 1900 <= int(w) <= 2099:
-            out.add(i)
-    return out
+def strip_dates(text: str | None) -> str:
+    """Remove full dates (day + month, month + year, years) from the raw text.
+
+    Done before stopwords are removed, so "28-29 May 2026" is caught (the verb
+    "may" alone is not a month), and "28 killed in October floods" keeps 28.
+    """
+    return DATE_RE.sub(" ", text or "")
 
 
 def headline_stems(title: str) -> set[str]:
     """Headline word stems used for matching. Dates are left out: two routine notices
     "dated 28 October 2026" share words but not a story. Other numbers ("182 banks",
-    "28 killed") still count."""
-    ws = words(title)
-    skip = _date_positions(ws)
-    return {stem(w) for i, w in enumerate(ws) if i not in skip}
+    "28 killed") and plain month names ("November sales") still count."""
+    return {stem(w) for w in words(strip_dates(title))}
 
 
 def event_words(title: str, summary: str | None, ordinary: set[str] | None = None) -> set[str]:
