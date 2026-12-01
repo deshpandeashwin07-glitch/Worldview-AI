@@ -183,3 +183,16 @@ Open items carried to Phase 4:
   permitted DPDP sources (MeitY / Data Protection Board pages) are needed
 - arXiv papers fall back to AI; using each paper's own arXiv category would be more precise
 - Each publisher's terms for commercial newsletter use still need a human check
+
+## Phase 4 - Intelligence engine (in progress)
+
+Built so far (no AI, no new dependencies):
+- Topics (`worldview/intel/topics.py`): related articles from different sources are grouped by
+  rarity-weighted word overlap. A match also needs two shared headline words, one of them an
+  ordinary word rather than a name, so two unrelated Apple stories stay apart. Duplicate copies
+  join their original's topic. Topics close after 3 quiet days. Importance favours the number of
+  independent sources and recent activity
+- Trends (`worldview/intel/trends.py`): per day, how many different sources mention each headline
+  term, category and country, compared with the previous 7-day average
+- Commands: `analyse [--rebuild]`, `topics`, `trends`; `run-cycle` now also analyses
+- 146 automated tests

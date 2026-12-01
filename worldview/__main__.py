@@ -9,7 +9,10 @@
     python -m worldview sources          health of every source
     python -m worldview latest           latest collected articles
     python -m worldview process          tag new articles (categories, countries, rewrites)
-    python -m worldview run-cycle        collect + process (what the hourly schedule runs)
+    python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
+    python -m worldview analyse          group articles into topics and update trend counts
+    python -m worldview topics           show the most important current topics
+    python -m worldview trends           show what is getting unusual coverage today
     python -m worldview categories       articles per category and country
 """
 
@@ -159,6 +162,8 @@ def cmd_run_cycle(cfg) -> int:
     """One hourly cycle: collect, then process. Holds the heavy-job lock throughout."""
     from worldview.collect.runner import collect
     from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.topics import assign_topics
+    from worldview.intel.trends import compute_trends
     from worldview.process.pipeline import process_articles
     from worldview.utils.lock import HeavyJobLock, JobLocked
 
@@ -167,15 +172,80 @@ def cmd_run_cycle(cfg) -> int:
         with HeavyJobLock(cfg.data_dir / "locks", "run-cycle"):
             c = collect(cfg, factory, use_lock=False)
             p = process_articles(cfg, factory)
+            t = assign_topics(factory)
+            compute_trends(factory)
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         log.info("Cycle skipped: %s", exc)
         return 0
     secs = (c.finished_at - c.started_at).total_seconds()
     msg = (f"Cycle done: {c.new_articles} new articles from {len(c.outcomes)} sources in {secs:.0f}s "
-           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} duplicate links set.")
+           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} duplicate links set; "
+           f"{t.assigned} articles placed in topics ({t.new_topics} new).")
     print(msg)
     log.info(msg)
+    return 0
+
+
+def cmd_analyse(cfg, rebuild: bool) -> int:
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.topics import assign_topics
+    from worldview.intel.trends import compute_trends
+    from worldview.utils.lock import HeavyJobLock, JobLocked
+
+    factory = make_session_factory(init_db(cfg))
+    try:
+        with HeavyJobLock(cfg.data_dir / "locks", "analyse"):
+            t = assign_topics(factory, rebuild=rebuild)
+            n = compute_trends(factory)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.dormant} went dormant). "
+          f"Trends: {n} daily counts updated.")
+    return 0
+
+
+def cmd_topics(cfg, limit: int, category: str | None) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+
+    factory = make_session_factory(init_db(cfg))
+    with factory() as s:
+        q = select(models.Topic).where(models.Topic.status == "active")
+        if category:
+            cid = s.scalar(select(models.Category.id).where(models.Category.key == category))
+            if cid is None:
+                print(f"Unknown category '{category}'.")
+                return 2
+            q = q.where(models.Topic.category_id == cid)
+        topics = s.scalars(q.order_by(models.Topic.importance.desc()).limit(limit)).all()
+        names = {c.id: c.name for c in s.scalars(select(models.Category))}
+        if not topics:
+            print("No active topics yet. Run: python -m worldview analyse")
+            return 0
+        for t in topics:
+            print(f"[{t.importance:5.2f}] {t.title[:100]}")
+            print(f"        {t.source_count} sources, {t.article_count} articles · "
+                  f"{names.get(t.category_id, 'no category')} · last {t.last_seen:%d %b %H:%M} UTC")
+    return 0
+
+
+def cmd_trends(cfg, term_type: str, limit: int) -> int:
+    from datetime import datetime, timezone
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.trends import rising
+
+    factory = make_session_factory(init_db(cfg))
+    day = datetime.now(timezone.utc).date()
+    with factory() as s:
+        points = rising(s, day, term_type, limit, min_count=1 if term_type != "keyword" else 3)
+    if not points:
+        print("No trend data for today yet. Run: python -m worldview analyse")
+        return 0
+    print(f"Unusual coverage today ({day}, {term_type}): sources today vs 7-day average")
+    for p in points:
+        print(f"  {p.term[:40]:<40} {p.count:>4} vs {p.baseline:>5.1f}   score {p.score:>6.2f}")
     return 0
 
 
@@ -301,7 +371,15 @@ def main(argv: list[str] | None = None) -> int:
     lat.add_argument("--all", action="store_true", help="include rewritten duplicates")
     proc = sub.add_parser("process", help="tag new articles with categories and countries")
     proc.add_argument("--reprocess", action="store_true", help="redo all articles (after editing keywords)")
-    sub.add_parser("run-cycle", help="collect then process (the hourly job)")
+    sub.add_parser("run-cycle", help="collect, process and analyse (the hourly job)")
+    an = sub.add_parser("analyse", help="group articles into topics and update trends")
+    an.add_argument("--rebuild", action="store_true", help="regroup all recent articles from scratch")
+    top = sub.add_parser("topics", help="most important current topics")
+    top.add_argument("--limit", type=int, default=15)
+    top.add_argument("--category", help="category key, e.g. cybersecurity")
+    tr = sub.add_parser("trends", help="what is getting unusual coverage today")
+    tr.add_argument("--type", dest="term_type", default="keyword", choices=["keyword", "category", "country"])
+    tr.add_argument("--limit", type=int, default=15)
     cat = sub.add_parser("categories", help="article counts per category and country")
     cat.add_argument("--days", type=int, default=7)
     args = parser.parse_args(argv)
@@ -338,6 +416,12 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_process(cfg, args.reprocess)
         if args.command == "run-cycle":
             return cmd_run_cycle(cfg)
+        if args.command == "analyse":
+            return cmd_analyse(cfg, args.rebuild)
+        if args.command == "topics":
+            return cmd_topics(cfg, args.limit, args.category)
+        if args.command == "trends":
+            return cmd_trends(cfg, args.term_type, args.limit)
         if args.command == "categories":
             return cmd_categories(cfg, args.days)
     except Exception as exc:  # last-resort handler: log full detail, show a short message
