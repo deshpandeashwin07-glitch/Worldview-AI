@@ -43,7 +43,7 @@ from worldview.publish import public_text
 
 log = logging.getLogger(__name__)
 
-RULES_VERSION = "3"           # bump when the rules change, so saved briefs are rebuilt
+RULES_VERSION = "4"           # bump when the rules change, so saved briefs are rebuilt
 SENTENCES_PER_ARTICLE = 1
 MAX_STATEMENTS = 24
 CONFLICTS_ENABLED = False
@@ -55,9 +55,9 @@ _FOOTER_RE = re.compile(r"\bThe post\b.*?\bappeared first on\b.*$|\[\s*(?:\.\.\.
                         r"\b(?:Continue reading|Read more|Read the full story)\b.*$|"
                         r"^(?:Welcome to|Good morning|Hello and welcome|In today's newsletter|This is)\b[^.]*?"
                         r"\b(?:newsletter|briefing|edition)\b[^.]*\.|"
-                        r"^\s*Everything you need to know\b[^.]*\.|"          # newsletter openers (Fortune)
                         r"\bThis (?:article|story|post) (?:was |is )?(?:also |originally )?"
-                        r"(?:published|appeared|appears|ran) in\b[^.]*\bnewsletter\b[^.]*\.?",   # IEEE careers newsletter
+                        r"(?:published|appeared|appears|ran) in\b[^.]*\bnewsletter\b[^.]*\.?|"
+                        r"\bThis (?:article|story|post) (?:is|was) crossposted from\b[^.]*\bnewsletter\b[^.]*\.?",  # IEEE
                         re.IGNORECASE | re.DOTALL)
 _CUT_OFF_END = re.compile(r"(?:\.\.\.|\u2026|[,;:\-\u2013]|\b(?:and|or|but|the|a|an|of|to|in|on|for|with|"
                           r"by|at|from|as|that|which|who|its|their|his|her))\s*$", re.IGNORECASE)
@@ -83,12 +83,23 @@ class AssessSummary:
     conflicts: int = 0
 
 
-def clean_snippet(text: str | None) -> str:
-    """Feed snippet without footers, '[...]' markers or newsletter introductions."""
-    return re.sub(r"\s+", " ", _FOOTER_RE.sub(" ", text or "")).strip()
+_NEWSLETTER_OPENER_RE = re.compile(r"^\s*Everything you need to know\b[^.]*\.", re.IGNORECASE)
 
 
-def sentences(text: str | None, limit: int = SENTENCES_PER_ARTICLE, complete: bool = False) -> list[str]:
+def clean_snippet(text: str | None, newsletter: bool = False) -> str:
+    """Feed snippet without footers, '[...]' markers or newsletter introductions.
+
+    newsletter=True (feeds marked `newsletter_feed`, e.g. Fortune) also drops an
+    opening "Everything you need to know ..." line; other feeds keep it.
+    """
+    text = text or ""
+    if newsletter:
+        text = _NEWSLETTER_OPENER_RE.sub(" ", text)
+    return re.sub(r"\s+", " ", _FOOTER_RE.sub(" ", text)).strip()
+
+
+def sentences(text: str | None, limit: int = SENTENCES_PER_ARTICLE, complete: bool = False,
+              newsletter: bool = False) -> list[str]:
     """Complete sentences only: abbreviations don't split, cut-off endings are dropped.
 
     complete=True (feeds whose snippets are whole sentences without a final full
@@ -96,7 +107,7 @@ def sentences(text: str | None, limit: int = SENTENCES_PER_ARTICLE, complete: bo
     shows signs of being cut off ("...", a trailing "and"/"the"/comma). No
     punctuation is ever added to the publisher's text.
     """
-    text = clean_snippet(text)
+    text = clean_snippet(text, newsletter)
     if not text:
         return []
     protected = _ABBREV.sub(lambda m: m.group(0)[:-1] + _PLACEHOLDER, text)
@@ -144,13 +155,14 @@ def find_conflicts(arts: list[models.Article], source_names: dict[int, str]) -> 
 
 
 def build_statements(arts: list[models.Article], source_names: dict[int, str],
-                     complete_sources: set[int] | None = None) -> list[dict]:
+                     complete_sources: set[int] | None = None, newsletter_sources: set[int] | None = None) -> list[dict]:
     """Each source's own headline and first clean sentence, as attributed CLAIMs. Never merged.
 
     Every headline is always included; sentences are added (in article order)
     only while there is room under MAX_STATEMENTS, so no article disappears.
     """
     complete_sources = complete_sources or set()
+    newsletter_sources = newsletter_sources or set()
     ordered = sorted(arts, key=lambda x: (x.published_at or datetime.min, x.id))
     seen: set = set()
 
@@ -169,7 +181,8 @@ def build_statements(arts: list[models.Article], source_names: dict[int, str],
     for a in ordered:
         if room <= 0:
             break
-        for sent in sentences(a.summary, complete=a.source_id in complete_sources):
+        for sent in sentences(a.summary, complete=a.source_id in complete_sources,
+                              newsletter=a.source_id in newsletter_sources):
             it = item(a, sent)
             if it and room > 0:
                 extra.setdefault(a.id, []).append(it)
@@ -184,8 +197,11 @@ def build_statements(arts: list[models.Article], source_names: dict[int, str],
     return out
 
 
-def _fingerprint(arts: list[models.Article]) -> str:
-    parts = [RULES_VERSION] + [f"{a.id}:{hashlib.sha256((a.title + (a.summary or '')).encode()).hexdigest()[:12]}"
+def _fingerprint(arts: list[models.Article], complete_sources: set[int] | None = None,
+                 newsletter_sources: set[int] | None = None) -> str:
+    """Changes when the articles, their text, the rules or the feed settings that shape the brief change."""
+    cs, ns = complete_sources or set(), newsletter_sources or set()
+    parts = [RULES_VERSION] + [f"{a.id}:{int(a.source_id in cs)}{int(a.source_id in ns)}:{hashlib.sha256((a.title + (a.summary or '')).encode()).hexdigest()[:12]}"
                                for a in sorted(arts, key=lambda a: a.id)]
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
@@ -199,13 +215,19 @@ def _when(arts: list[models.Article]) -> str | None:
     return f"Earliest article in this group {fmt(first)}" + (f"; latest {fmt(last)}" if last != first else "")
 
 
+def feed_settings(s: Session, complete_keys: set[str] | None, newsletter_keys: set[str] | None):
+    rows = list(s.scalars(select(models.Source)))
+    return ({r.id for r in rows if r.key in (complete_keys or set())},
+            {r.id for r in rows if r.key in (newsletter_keys or set())})
+
+
 def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: datetime | None = None,
-                  complete_keys: set[str] | None = None) -> AssessSummary:
+                  complete_keys: set[str] | None = None, newsletter_keys: set[str] | None = None) -> AssessSummary:
     now = now or datetime.now(timezone.utc)
     summary = AssessSummary()
     with session_scope(factory) as s:
         source_names = {r.id: r.name for r in s.scalars(select(models.Source))}
-        complete_sources = {r.id for r in s.scalars(select(models.Source)) if r.key in (complete_keys or set())}
+        complete_sources, newsletter_sources = feed_settings(s, complete_keys, newsletter_keys)
         country_names = {c.id: c.name for c in s.scalars(select(models.Country))}
         topics = s.scalars(select(models.Topic).where(models.Topic.status == "active",
                                                       models.Topic.source_count >= min_sources)).all()
@@ -213,13 +235,14 @@ def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: dat
             arts = s.scalars(select(models.Article).where(models.Article.topic_id == t.id)).all()
             if not arts:
                 continue
-            fp = _fingerprint(arts)
+            fp = _fingerprint(arts, complete_sources, newsletter_sources)
             existing = s.scalar(select(models.Assessment).where(models.Assessment.topic_id == t.id)
                                 .order_by(models.Assessment.id.desc()).limit(1))
             if existing is not None and existing.based_on == fp:
                 summary.unchanged += 1
                 continue
-            _build_one(s, t, arts, existing, fp, source_names, country_names, summary, complete_sources)
+            _build_one(s, t, arts, existing, fp, source_names, country_names, summary, complete_sources,
+                       newsletter_sources)
             summary.built += 1
     log.info("Briefs: %d built, %d unchanged, %d topics with possible figure differences",
              summary.built, summary.unchanged, summary.conflicts)
@@ -228,8 +251,8 @@ def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: dat
 
 def _build_one(s: Session, t: models.Topic, arts: list[models.Article], existing, fp: str,
                source_names: dict, country_names: dict, summary: AssessSummary,
-               complete_sources: set[int] | None = None) -> None:
-    statements = build_statements(arts, source_names, complete_sources)
+               complete_sources: set[int] | None = None, newsletter_sources: set[int] | None = None) -> None:
+    statements = build_statements(arts, source_names, complete_sources, newsletter_sources)
     conflicts = find_conflicts(arts, source_names) if CONFLICTS_ENABLED else {}
 
     countries = s.execute(select(models.ArticleCountry.country_id)

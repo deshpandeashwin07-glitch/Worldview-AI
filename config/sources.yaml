@@ -382,6 +382,7 @@ sources:
     reliability: 0.8
     enabled: true
     verified: true
+    newsletter_feed: true   # some snippets open with "Everything you need to know..." (seen 2026-12-01)
 
   - key: ft_home
     name: "Financial Times (headlines only)"

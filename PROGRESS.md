@@ -320,3 +320,9 @@ single-source CLAIM was attributed correctly. Changes:
   final full stop unless they look cut off (nothing is added to the text); every headline is
   always shown and sentences fill the remaining room; `topics` says "feeds"
 - 196 automated tests
+- Follow-ups (RULES_VERSION 4): IEEE's "This article is crossposted from ... newsletter" line
+  removed; the "Everything you need to know" opener is removed only for feeds marked
+  `newsletter_feed: true` (Fortune); feed settings are part of the brief fingerprint, so changing
+  them in sources.yaml rebuilds affected briefs
+- Laptop check of af631db: real briefs replaced (247 reports, 0 misattributions, 0 FACTs);
+  new-article topic check has 7 eligible topics so far (all right; too few to score)

@@ -176,7 +176,7 @@ def cmd_run_cycle(cfg) -> int:
             p = process_articles(cfg, factory)
             t = assign_topics(factory, separate_sources=_separate_sources(cfg))
             compute_trends(factory)
-            a = assess_topics(factory, complete_keys=_complete_snippet_sources(cfg))
+            a = assess_topics(factory, **_feed_keys(cfg))
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         log.info("Cycle skipped: %s", exc)
@@ -194,8 +194,10 @@ def _separate_sources(cfg) -> set[str]:
     return {src.key for src in cfg.sources if not src.group_own_items}
 
 
-def _complete_snippet_sources(cfg) -> set[str]:
-    return {src.key for src in cfg.sources if src.snippet_complete}
+def _feed_keys(cfg) -> dict:
+    """Feed settings that shape briefs, as keyword arguments for assess_topics."""
+    return {"complete_keys": {src.key for src in cfg.sources if src.snippet_complete},
+            "newsletter_keys": {src.key for src in cfg.sources if src.newsletter_feed}}
 
 
 def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
@@ -210,7 +212,7 @@ def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
         with HeavyJobLock(cfg.data_dir / "locks", "analyse"):
             t = assign_topics(factory, rebuild=rebuild, separate_sources=_separate_sources(cfg), dry_run=dry_run)
             n = 0 if dry_run else compute_trends(factory)
-            a = None if dry_run else assess_topics(factory, complete_keys=_complete_snippet_sources(cfg))
+            a = None if dry_run else assess_topics(factory, **_feed_keys(cfg))
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         return 0
@@ -262,7 +264,7 @@ def cmd_brief(cfg, topic_id: int) -> int:
     from worldview.publish import citation
 
     factory = make_session_factory(init_db(cfg))
-    from worldview.intel.assess import _fingerprint
+    from worldview.intel.assess import _fingerprint, feed_settings
 
     labels = {"fact": "FACT", "claim": "REPORT (one source's words, not verified)", "assessment": "SYSTEM NOTE"}
     with factory() as s:
@@ -273,7 +275,8 @@ def cmd_brief(cfg, topic_id: int) -> int:
             print(f"No brief for topic {topic_id}. Active topics with 2+ sources get one: run analyse.")
             return 2
         arts = s.scalars(select(models.Article).where(models.Article.topic_id == topic_id)).all()
-        if t.status != "active" or t.source_count < 2 or a.based_on != _fingerprint(arts):
+        cs, ns = feed_settings(s, **_feed_keys(cfg))
+        if t.status != "active" or t.source_count < 2 or a.based_on != _fingerprint(arts, cs, ns):
             print(f"The brief for topic {topic_id} is out of date (topic changed, closed, or rules updated). "
                   f"Run analyse to rebuild it.")
             return 2

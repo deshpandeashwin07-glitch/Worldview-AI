@@ -104,10 +104,16 @@ def test_rules_change_rebuilds_and_stale_brief_is_hidden(cfg, config_dir, capsys
 
 
 def test_newsletter_lines_removed_but_news_kept():
-    assert clean_snippet("Everything you need to know about AI today, in one email. Anthropic delayed its model.") \
-        == "Anthropic delayed its model."
+    opener = "Everything you need to know about AI today, in one email. Anthropic delayed its model."
+    assert clean_snippet(opener, newsletter=True) == "Anthropic delayed its model."      # newsletter feeds only
+    assert clean_snippet("Everything you need to know about the new tax rules.") == \
+        "Everything you need to know about the new tax rules."                            # other feeds keep it
     assert clean_snippet("Engineers report record demand. This article also appeared in IEEE's careers newsletter.") \
         == "Engineers report record demand."
+    assert clean_snippet("Hiring is slowing. This article is crossposted from IEEE Spectrum's careers newsletter.") \
+        == "Hiring is slowing."
+    assert clean_snippet("Substack said its newsletter platform grew 40% this year.") == \
+        "Substack said its newsletter platform grew 40% this year."
     news = "Regulators said everything you need to know about the fine will be published on Friday."
     assert clean_snippet(news) == news            # only removed at the very start
 
@@ -129,3 +135,11 @@ def test_every_headline_kept_when_over_the_limit(monkeypatch):
     heads = [x for x in st if x["text"].startswith("Headline")]
     assert len(heads) == 7                       # all headlines, even above the limit
     assert len(st) == 7                          # no room left for sentences
+
+
+
+def test_feed_setting_change_rebuilds_brief():
+    from worldview.intel.assess import _fingerprint
+    arts = [_A(1, 1, "Headline one about the event"), _A(2, 2, "Headline two about the event")]
+    assert _fingerprint(arts) != _fingerprint(arts, complete_sources={1})
+    assert _fingerprint(arts) != _fingerprint(arts, newsletter_sources={2})
