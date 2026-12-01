@@ -296,3 +296,20 @@ Assessments (rule-based, no AI) - `worldview/intel/assess.py`:
 - Rebuilt only when a topic's articles change; `brief <topic id>` prints it; `topics` shows ids,
   "at least N sources" and a flag for differing figures; `run-cycle` and `analyse` include it
 - 192 automated tests
+
+Assessment review on the laptop (2026-12-01): only 7 of 26 FACT statements were fully supported by
+every listed source; 13 credited a source with details it did not report (word overlap merged a
+short related sentence into a longer one). Sentences themselves were never invented, and every
+single-source CLAIM was attributed correctly. Changes:
+- FACT labels, merged statements and generated summaries are switched OFF. A brief now lists
+  each source's own headline and first clean sentence, attributed, marked "not verified"
+- Text cleaning: "Mr." / "U.S." no longer split sentences; feed footers ("The post ... appeared
+  first on"), "[...]", newsletter intros and cut-off sentences are dropped
+- Figure comparison is disabled until it can tell totals from single incidents, killed from
+  injured, and estimates from minimums
+- Wording: "Earliest article in this group" (not "first reported"), "Countries mentioned" (not
+  "where"), "at least N feeds" (feeds are not independent publishers)
+- Briefs rebuild when a topic's articles, their text, or the rules change (RULES_VERSION), so the
+  50 saved briefs are replaced on the next run; `brief` refuses to show an out-of-date brief and
+  says INTERNAL RESEARCH ONLY
+- 193 automated tests

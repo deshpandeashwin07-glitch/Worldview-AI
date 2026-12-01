@@ -12,7 +12,7 @@
     python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
     python -m worldview analyse          group articles into topics and update trend counts
     python -m worldview topics           show the most important current topics
-    python -m worldview brief 123        labelled facts, claims and system notes for one topic
+    python -m worldview brief 123        internal brief: each source's own words, attributed
     python -m worldview trends           show what got unusual coverage on the last full day
     python -m worldview categories       articles per category and country
 """
@@ -176,7 +176,7 @@ def cmd_run_cycle(cfg) -> int:
             p = process_articles(cfg, factory)
             t = assign_topics(factory, separate_sources=_separate_sources(cfg))
             compute_trends(factory)
-            assess_topics(factory)
+            a = assess_topics(factory)
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         log.info("Cycle skipped: %s", exc)
@@ -184,7 +184,7 @@ def cmd_run_cycle(cfg) -> int:
     secs = (c.finished_at - c.started_at).total_seconds()
     msg = (f"Cycle done: {c.new_articles} new articles from {len(c.outcomes)} sources in {secs:.0f}s "
            f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} duplicate links set; "
-           f"{t.assigned} articles placed in topics ({t.new_topics} new).")
+           f"{t.assigned} articles placed in topics ({t.new_topics} new); {a.built} briefs built or updated.")
     print(msg)
     log.info(msg)
     return 0
@@ -216,8 +216,7 @@ def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
           f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides or horoscopes left out). "
           f"Trends: {n} daily counts updated.")
     if a is not None:
-        print(f"Assessments: {a.built} built or updated, {a.unchanged} unchanged, "
-              f"{a.conflicts} topics where sources report different figures.")
+        print(f"Briefs: {a.built} built or updated, {a.unchanged} unchanged.")
     for title in t.skipped_titles[:10]:
         print(f"  left out: {title[:100]}")
     if len(t.skipped_titles) > 10:
@@ -246,7 +245,7 @@ def cmd_topics(cfg, limit: int, category: str | None, show_all: bool = False) ->
             print("No active topics yet. Run: python -m worldview analyse")
             return 0
         for t in topics:
-            flag = "  [sources report different figures]" if t.has_conflicts else ""
+            flag = "  [possible differences to check]" if t.has_conflicts else ""
             print(f"[{t.importance:5.2f}] #{t.id} {t.title[:100]}{flag}")
             print(f"        at least {t.source_count} sources, {t.article_count} articles · "
                   f"{names.get(t.category_id, 'no category')} · last {t.last_seen:%d %b %H:%M} UTC")
@@ -259,17 +258,25 @@ def cmd_brief(cfg, topic_id: int) -> int:
     from worldview.publish import citation
 
     factory = make_session_factory(init_db(cfg))
-    labels = {"fact": "FACT (2+ sources)", "claim": "CLAIM (1 source)", "assessment": "ASSESSMENT (system)"}
+    from worldview.intel.assess import _fingerprint
+
+    labels = {"fact": "FACT", "claim": "REPORT (one source's words, not verified)", "assessment": "SYSTEM NOTE"}
     with factory() as s:
         t = s.get(models.Topic, topic_id)
         a = s.scalar(select(models.Assessment).where(models.Assessment.topic_id == topic_id)
                      .order_by(models.Assessment.id.desc()).limit(1))
         if t is None or a is None:
-            print(f"No assessment for topic {topic_id}. Topics with 2+ sources get one: run analyse.")
+            print(f"No brief for topic {topic_id}. Active topics with 2+ sources get one: run analyse.")
+            return 2
+        arts = s.scalars(select(models.Article).where(models.Article.topic_id == topic_id)).all()
+        if t.status != "active" or t.source_count < 2 or a.based_on != _fingerprint(arts):
+            print(f"The brief for topic {topic_id} is out of date (topic changed, closed, or rules updated). "
+                  f"Run analyse to rebuild it.")
             return 2
         print(a.headline)
-        print(f"When:  {a.when_happened or 'unknown'}")
-        print(f"Where: {a.where_happened or 'not identified'}")
+        print("INTERNAL RESEARCH ONLY - quotes publishers' feed text; do not publish.")
+        print(f"Earliest/latest article in this group: {a.when_happened or 'unknown'}")
+        print(f"Countries mentioned: {a.where_happened or 'none identified'}")
         if a.executive_summary:
             print(f"\nSummary: {a.executive_summary}")
         print()
@@ -443,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     top.add_argument("--limit", type=int, default=15)
     top.add_argument("--category", help="category key, e.g. cybersecurity")
     top.add_argument("--all", action="store_true", help="include general news outside the 5 categories")
-    br = sub.add_parser("brief", help="labelled assessment for one topic (facts, claims, system notes)")
+    br = sub.add_parser("brief", help="internal brief for one topic: each source's own words, attributed")
     br.add_argument("topic_id", type=int)
     tr = sub.add_parser("trends", help="what is getting unusual coverage today")
     tr.add_argument("--type", dest="term_type", default="keyword", choices=["keyword", "category", "country"])

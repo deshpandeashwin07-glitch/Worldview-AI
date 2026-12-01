@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 
 from worldview.db import models
 from worldview.db.session import init_db, make_session_factory, session_scope
-from worldview.intel.assess import assess_topics, build_statements, figures, find_conflicts, sentences
+from worldview.intel.assess import assess_topics, build_statements, clean_snippet, figures, sentences
 from worldview.intel.topics import assign_topics
 from worldview.process.pipeline import process_articles
 
@@ -24,43 +24,41 @@ def _add(s, src, title, summary, hours_ago):
     return a
 
 
-def test_figures_and_sentences():
+class _A:
+    def __init__(self, i, src, title, summary=None, h=1):
+        self.id, self.source_id, self.title, self.summary = i, src, title, summary
+        self.published_at = NOW - timedelta(hours=h)
+
+
+def test_sentences_handle_abbreviations_footers_and_cut_offs():
+    assert sentences("Mr. Huang met U.S. lawmakers on Tuesday in Washington. More later.") == [
+        "Mr. Huang met U.S. lawmakers on Tuesday in Washington."]
+    assert sentences("Attackers exploited the flaw in thousands of sites and the vendor") == []   # cut off
+    assert clean_snippet("A flaw was patched. The post Critical Flaw appeared first on SecurityWeek.") == \
+        "A flaw was patched."
+    assert sentences("Welcome to the Eye on AI newsletter edition. Anthropic delayed its model on Monday.") == [
+        "Anthropic delayed its model on Monday."]
+    assert "[" not in clean_snippet("Settlers set fire to churches [...]")
+
+
+def test_no_merging_no_fact_labels():
+    """A related sentence from another source must never 'support' a longer one."""
+    arts = [_A(1, 1, "Settlers set fire to churches", "Settler violence has risen sharply in recent years.", 3),
+            _A(2, 2, "Churches set on fire in West Bank", "Settlers set fire to three churches on Monday.", 2)]
+    st = build_statements(arts, {1: "DW", 2: "France 24"})
+    assert all(x["label"] == models.StatementLabel.claim for x in st)
+    assert all(len(x["article_ids"]) == 1 for x in st)
+    by_source = {x["attributed_to"] for x in st if "risen sharply" in x["text"]}
+    assert by_source == {"DW"}
+    assert any("Churches set on fire" in x["text"] and x["attributed_to"] == "France 24" for x in st)  # headline kept
+
+
+def test_figures_parsing_kept_for_future_use():
     assert figures("data of 5 million customers and 1,200 accounts; 28 killed") == [
         ("customers", 5e6, "5 million customers"), ("users", 1200.0, "1,200 accounts"), ("killed", 28.0, "28 killed")]
-    assert sentences("The first sentence is here. The second one is here too. Third one.") == [
-        "The first sentence is here.", "The second one is here too."]
 
 
-def test_corroborated_is_fact_single_source_is_claim():
-    class A:
-        def __init__(self, i, src, title, summary):
-            self.id, self.source_id, self.title, self.summary = i, src, title, summary
-            self.published_at = NOW
-    arts = [A(1, 1, "t", "MegaBank said attackers stole customer records from its servers. The CEO apologised."),
-            A(2, 2, "t", "Attackers stole customer records from MegaBank servers, the bank said."),
-            A(3, 3, "t", "A ransom of $5m was demanded, according to a person familiar.")]
-    st = build_statements(arts, {1: "Krebs", 2: "BleepingComputer", 3: "The Record"})
-    facts = [x for x in st if x["label"] == models.StatementLabel.fact]
-    claims = [x for x in st if x["label"] == models.StatementLabel.claim]
-    assert len(facts) == 1 and "BleepingComputer" in facts[0]["attributed_to"] and "Krebs" in facts[0]["attributed_to"]
-    assert any(c["attributed_to"] == "The Record" for c in claims)
-
-
-def test_conflicting_figures_between_sources_only():
-    class A:
-        def __init__(self, i, src, text, h):
-            self.id, self.source_id, self.title, self.summary = i, src, text, None
-            self.published_at = NOW - timedelta(hours=h)
-    arts = [A(1, 1, "Breach hits 5 million customers", 5), A(2, 2, "Breach hits 7 million customers", 3),
-            A(3, 1, "Update: breach hits 7 million customers", 1), A(4, 3, "Breach: 40% of staff affected", 1)]
-    c = find_conflicts(arts, {1: "A", 2: "B", 3: "C"})
-    assert c == {}            # source A updated itself to 7 million: no remaining disagreement
-    arts[2].title = "Update: breach hits 6 million customers"
-    c = find_conflicts(arts, {1: "A", 2: "B", 3: "C"})
-    assert set(c) == {"customers"} and {d["source"] for d in c["customers"]} == {"A", "B"}
-
-
-def test_assess_topics_end_to_end(cfg, config_dir, capsys):
+def test_briefs_end_to_end(cfg, config_dir, capsys):
     factory = make_session_factory(init_db(cfg))
     with session_scope(factory) as s:
         k, b = _src(s, "krebs"), _src(s, "bleepingcomputer")
@@ -71,15 +69,35 @@ def test_assess_topics_end_to_end(cfg, config_dir, capsys):
     process_articles(cfg, factory)
     assign_topics(factory)
     r = assess_topics(factory)
-    assert r.built == 1 and r.conflicts == 1
-    assert assess_topics(factory).unchanged == 1       # nothing changed: not rebuilt
+    assert r.built == 1 and r.conflicts == 0          # figure comparison disabled
+    assert assess_topics(factory).unchanged == 1
     with factory() as s:
         t = s.scalar(select(models.Topic).where(models.Topic.source_count == 2))
-        assert t.has_conflicts
-        labels = {st.label for st in s.scalar(select(models.Assessment)).statements}
-        assert models.StatementLabel.assessment in labels
-        assert s.scalar(select(func.count()).select_from(models.Conflict)) == 1
+        a = s.scalar(select(models.Assessment))
+        assert a.executive_summary is None
+        assert models.StatementLabel.fact not in {st.label for st in a.statements}
+        assert s.scalar(select(func.count()).select_from(models.Conflict)) == 0
     from worldview.__main__ import main
     assert main(["--config-dir", str(config_dir), "brief", str(t.id)]) == 0
     out = capsys.readouterr().out
-    assert "ASSESSMENT (system)" in out and "different figures" in out and "Sources:" in out
+    assert "INTERNAL RESEARCH ONLY" in out and "not verified" in out and "Countries mentioned" in out
+    assert "FACT" not in out
+
+
+def test_rules_change_rebuilds_and_stale_brief_is_hidden(cfg, config_dir, capsys, monkeypatch):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        k, b = _src(s, "krebs"), _src(s, "bleepingcomputer")
+        _add(s, k, "Huge data breach at MegaBank exposes 5 million customers", None, 3)
+        _add(s, b, "MegaBank data breach exposes 5 million customers, company says", None, 2)
+    process_articles(cfg, factory)
+    assign_topics(factory)
+    assess_topics(factory)
+    import worldview.intel.assess as assess
+    monkeypatch.setattr(assess, "RULES_VERSION", "test-next")
+    with factory() as s:
+        tid = s.scalar(select(models.Topic.id).where(models.Topic.source_count == 2))
+    from worldview.__main__ import main
+    assert main(["--config-dir", str(config_dir), "brief", str(tid)]) == 2
+    assert "out of date" in capsys.readouterr().out
+    assert assess.assess_topics(factory).built == 1

@@ -1,28 +1,28 @@
-"""Rule-based assessments for topics: labelled statements and conflicting figures. No AI.
+"""Rule-based briefs for topics: attributed reports, with no AI and no "fact" verdicts.
 
-For each active topic with articles from at least two sources (or any topic
-when `min_sources=1`), we build one Assessment:
+A laptop review found that merging similar sentences from different sources
+and labelling the result FACT credited sources with details they did not
+report (13 of 26). Word overlap cannot confirm that two sources say the same
+thing, so this module no longer does that:
 
-- Statements come from the opening sentences of each member's feed summary
-  (or its headline when there is no summary). Sentences from different
-  sources that say the same thing (most of their words shared) are merged.
-  * fact  - stated by two or more DIFFERENT sources (corroborated). The
-            label means corroborated, not proven.
-  * claim - stated by one source only, always attributed ("per <source>").
-  * assessment - the system's own observations (coverage, differing
-            figures). These are analysis, never presented as reporting.
-- Conflicts: numbers with the same unit ("5 million customers", "28 killed")
-  that different sources report differently. Figures often change as a story
-  develops, so each value keeps its source and time, and the wording says
-  "sources report different figures", not "someone is wrong".
+- Every statement is one source's own words (its headline, and the first
+  clean sentence of its feed snippet), labelled CLAIM and attributed to it.
+  Nothing is merged and nothing is labelled FACT. (`StatementLabel.fact` stays
+  in the database model for a future, verified method.)
+- ASSESSMENT statements are the system's own notes ("at least N feeds in this
+  group"), never presented as reporting. Feeds are not the same as independent
+  publishers (BBC World and BBC Technology are two feeds of one publisher).
+- No executive summary is generated: a summary would imply agreement.
+- Figure comparison ("5 million" vs "6 million") is DISABLED until it can tell
+  a running total from one incident, killed from injured, and estimates from
+  minimums. The functions stay for testing.
 
-Statements quote short feed snippets and are for internal research. Anything
-published (newsletter) must use our own wording plus links (see publish.py).
-Nothing is invented: when an article has no snippet, only its headline is used.
+Text is cleaned first: abbreviations (Mr., U.S.) do not end sentences; feed
+footers ("The post ... appeared first on ..."), "[...]" and cut-off sentences
+are dropped. Briefs quote feed snippets and are for INTERNAL research only.
 
-Assessments are rebuilt only when the topic's set of articles changes; the
-previous statements and conflicts for that topic are replaced (they are
-generated text, not collected data).
+Briefs are rebuilt when a topic's articles or these rules change
+(RULES_VERSION), replacing the previous generated rows for that topic.
 """
 
 from __future__ import annotations
@@ -39,16 +39,23 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from worldview.db import models
 from worldview.db.session import session_scope
-from worldview.intel.text import stem, words
 from worldview.publish import public_text
 
 log = logging.getLogger(__name__)
 
-SENTENCES_PER_ARTICLE = 2
-SAME_STATEMENT = 0.5          # share of words two sentences need in common to be "the same statement"
-MAX_STATEMENTS = 12
+RULES_VERSION = "2"           # bump when the rules change, so saved briefs are rebuilt
+SENTENCES_PER_ARTICLE = 1
+MAX_STATEMENTS = 24
+CONFLICTS_ENABLED = False
 
-_SENT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'“])")
+_SENT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'\u201c])")
+_ABBREV = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|St|No|Gen|Lt|Col|Sgt|Rep|Sen|Gov|Inc|Ltd|Co|Corp|vs|etc|Jr|Sr|Rs|"
+                     r"[A-Z](?:\.[A-Z])+)\.(?=\s)")
+_FOOTER_RE = re.compile(r"\bThe post\b.*?\bappeared first on\b.*$|\[\s*(?:\.\.\.|\u2026)\s*\]|"
+                        r"\b(?:Continue reading|Read more|Read the full story)\b.*$|"
+                        r"^(?:Welcome to|Good morning|Hello and welcome|In today's newsletter|This is)\b[^.]*?"
+                        r"\b(?:newsletter|briefing|edition)\b[^.]*\.", re.IGNORECASE | re.DOTALL)
+_PLACEHOLDER = "\u2063"     # invisible marker used while splitting
 _NUM = r"(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)"
 _SCALE = r"(?:\s*(million|billion|crore|lakh|thousand|mn|bn|cr))?"
 FIGURE_RE = re.compile(
@@ -70,15 +77,24 @@ class AssessSummary:
     conflicts: int = 0
 
 
+def clean_snippet(text: str | None) -> str:
+    """Feed snippet without footers, '[...]' markers or newsletter introductions."""
+    return re.sub(r"\s+", " ", _FOOTER_RE.sub(" ", text or "")).strip()
+
+
 def sentences(text: str | None, limit: int = SENTENCES_PER_ARTICLE) -> list[str]:
+    """Complete sentences only: abbreviations don't split, cut-off endings are dropped."""
+    text = clean_snippet(text)
     if not text:
         return []
-    parts = [p.strip() for p in _SENT_RE.split(text.strip()) if len(p.strip()) > 20]
-    return parts[:limit]
-
-
-def _overlap(a: set[str], b: set[str]) -> float:
-    return len(a & b) / max(min(len(a), len(b)), 1)
+    protected = _ABBREV.sub(lambda m: m.group(0)[:-1] + _PLACEHOLDER, text)
+    out = []
+    for part in _SENT_RE.split(protected):
+        part = part.replace(_PLACEHOLDER, ".").strip()
+        if len(part) <= 20 or not part.endswith((".", "!", "?", '"', "\u201d", "'")) or part.endswith("..."):
+            continue          # too short, or cut off mid-sentence
+        out.append(part)
+    return out[:limit]
 
 
 def figures(text: str | None) -> list[tuple[str, float, str]]:
@@ -112,38 +128,25 @@ def find_conflicts(arts: list[models.Article], source_names: dict[int, str]) -> 
 
 
 def build_statements(arts: list[models.Article], source_names: dict[int, str]) -> list[dict]:
-    """Merge equivalent sentences across sources and label them fact (2+ sources) or claim."""
-    groups: list[dict] = []
+    """Each source's own headline and first clean sentence, as attributed CLAIMs. Never merged."""
+    out, seen = [], set()
     for a in sorted(arts, key=lambda x: (x.published_at or datetime.min, x.id)):
-        sents = sentences(a.summary) or [a.title]
-        for sent in sents:
-            sent = public_text(sent) or ""
-            toks = {stem(w) for w in words(sent)}
-            if len(toks) < 3:
+        who = source_names.get(a.source_id, "?")
+        for text in [a.title] + sentences(a.summary):
+            text = (public_text(text) or "").strip()
+            key = (a.source_id, text.lower())
+            if len(text) < 10 or key in seen:
                 continue
-            for g in groups:
-                if _overlap(toks, g["tokens"]) >= SAME_STATEMENT:
-                    g["sources"].add(a.source_id)
-                    g["article_ids"].append(a.id)
-                    break
-            else:
-                groups.append({"text": sent, "tokens": toks, "sources": {a.source_id}, "article_ids": [a.id],
-                               "first_source": a.source_id})
-    groups.sort(key=lambda g: (-len(g["sources"]), g["article_ids"][0]))
-    out = []
-    for g in groups[:MAX_STATEMENTS]:
-        corroborated = len(g["sources"]) >= 2
-        out.append({
-            "label": models.StatementLabel.fact if corroborated else models.StatementLabel.claim,
-            "text": g["text"],
-            "article_ids": g["article_ids"],
-            "attributed_to": ", ".join(sorted(source_names.get(x, "?") for x in g["sources"]))[:256],
-        })
-    return out
+            seen.add(key)
+            out.append({"label": models.StatementLabel.claim, "text": text, "article_ids": [a.id],
+                        "attributed_to": who[:256]})
+    return out[:MAX_STATEMENTS]
 
 
 def _fingerprint(arts: list[models.Article]) -> str:
-    return hashlib.sha256(",".join(str(a.id) for a in sorted(arts, key=lambda a: a.id)).encode()).hexdigest()
+    parts = [RULES_VERSION] + [f"{a.id}:{hashlib.sha256((a.title + (a.summary or '')).encode()).hexdigest()[:12]}"
+                               for a in sorted(arts, key=lambda a: a.id)]
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 def _when(arts: list[models.Article]) -> str | None:
@@ -152,7 +155,7 @@ def _when(arts: list[models.Article]) -> str | None:
         return None
     first, last = dates[0], dates[-1]
     fmt = lambda d: f"{d.day} {d:%b %Y %H:%M} UTC"     # noqa: E731 (portable: no %-d)
-    return f"First reported {fmt(first)}" + (f"; latest report {fmt(last)}" if last != first else "")
+    return f"Earliest article in this group {fmt(first)}" + (f"; latest {fmt(last)}" if last != first else "")
 
 
 def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: datetime | None = None) -> AssessSummary:
@@ -175,7 +178,7 @@ def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: dat
                 continue
             _build_one(s, t, arts, existing, fp, source_names, country_names, summary)
             summary.built += 1
-    log.info("Assessments: %d built, %d unchanged, %d topics with differing figures",
+    log.info("Briefs: %d built, %d unchanged, %d topics with possible figure differences",
              summary.built, summary.unchanged, summary.conflicts)
     return summary
 
@@ -183,22 +186,22 @@ def assess_topics(factory: sessionmaker[Session], min_sources: int = 2, now: dat
 def _build_one(s: Session, t: models.Topic, arts: list[models.Article], existing, fp: str,
                source_names: dict, country_names: dict, summary: AssessSummary) -> None:
     statements = build_statements(arts, source_names)
-    conflicts = find_conflicts(arts, source_names)
+    conflicts = find_conflicts(arts, source_names) if CONFLICTS_ENABLED else {}
 
     countries = s.execute(select(models.ArticleCountry.country_id)
                           .where(models.ArticleCountry.article_id.in_([a.id for a in arts]))).scalars().all()
     where = ", ".join(sorted({country_names[c] for c in countries if c in country_names})) or None
     n_sources = len({a.source_id for a in arts})
-    notes = [f"Covered by at least {n_sources} source{'s' if n_sources != 1 else ''} in this group "
-             f"({len(arts)} article{'s' if len(arts) != 1 else ''}); related coverage may be grouped separately."]
+    notes = [f"At least {n_sources} feed{'s' if n_sources != 1 else ''} in this group ({len(arts)} "
+             f"article{'s' if len(arts) != 1 else ''}). Feeds are not necessarily independent publishers, and "
+             f"related coverage may be grouped separately. Reports below are each source's own words, not verified."]
     for unit, vals in conflicts.items():
         shown = "; ".join(f"{v['as_written']} ({v['source']})" for v in vals)
-        notes.append(f"Sources report different figures for {unit}: {shown}. This may reflect updates over time.")
+        notes.append(f"Possible difference to check ({unit}): {shown}. May be different scope or an update.")
 
     a = existing or models.Assessment(topic_id=t.id, headline=t.title)
     a.headline = public_text(t.title) or t.title
-    lead = next((st for st in statements if st["label"] == models.StatementLabel.fact), statements[0] if statements else None)
-    a.executive_summary = (f"{lead['text']} (reported by {lead['attributed_to']})" if lead else None)
+    a.executive_summary = None      # a merged summary would imply that sources agree; not generated
     a.what_happened = a.headline
     a.when_happened = _when(arts)
     a.where_happened = where
