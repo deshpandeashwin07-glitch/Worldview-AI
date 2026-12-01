@@ -48,6 +48,7 @@ class Source:
     timezone: str = "UTC"       # zone of dates the source publishes without one, e.g. "+05:30"
     rank_by_relevance: bool = False  # keep the most relevant items (not the first) when capping
     default_category: str | None = None  # used only when no keyword tags an article (specialist feeds)
+    group_own_items: bool = True  # false: items from this source never form a topic with each other
     notes: str = ""
 
     def allowed_for(self, usage_mode: str) -> bool:
@@ -181,6 +182,7 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
                 timezone=str(raw.get("timezone") or "UTC"),
                 rank_by_relevance=bool(raw.get("rank_by_relevance", False)),
                 default_category=raw.get("default_category"),
+                group_own_items=bool(raw.get("group_own_items", True)),
                 notes=raw.get("notes", ""),
             )
         except KeyError as exc:

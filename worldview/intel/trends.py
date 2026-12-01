@@ -43,7 +43,8 @@ weekend tonight yesterday tomorrow""".split())
 HEADLINE_VERBS = set("""faces face asks ask says say tells told hits hit gets takes makes calls warns slams urges seeks
 plans gives wants backs eyes vows sees shows finds found reveals reveal amid set sets could""".split())
 AMBIGUOUS = {"un", "us", "it", "ai", "live", "video", "watch", "photos", "opinion", "you", "your", "against",
-             "open", "history", "cyber", "first", "big", "best", "inside"}
+             "open", "history", "cyber", "first", "big", "best", "inside", "agents", "challenge", "visit",
+             "government", "security", "new", "data", "people", "year", "years"}
 COUNTRY_WORDS = {a.lower() for names in ALIASES.values() for a in names}
 
 
@@ -65,7 +66,8 @@ class BaselineStatus:
     ready: bool
 
 
-MIN_HOURS_FOR_FULL_DAY = 12     # collection ran in at least this many different hours of the day
+MIN_HOURS_FOR_FULL_DAY = 8      # collection ran in at least this many different hours of the day
+                                # (a laptop that is on for a working day)
 MIN_SOURCE_SHARE = 0.5          # and reached at least half the usual number of sources
 
 

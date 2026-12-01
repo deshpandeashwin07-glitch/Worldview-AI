@@ -146,6 +146,8 @@ class Article(Base):
     # Link contains a personal identifier (e.g. a PAN in a SEBI order URL): never publish the link.
     link_has_identifier: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    # Why the article was left out of topics (e.g. "shopping", "horoscope"); checked once, not every run.
+    topic_excluded: Mapped[str | None] = mapped_column(String(32))
 
     source: Mapped[Source] = relationship(back_populates="articles")
     topic: Mapped["Topic | None"] = relationship(back_populates="articles")

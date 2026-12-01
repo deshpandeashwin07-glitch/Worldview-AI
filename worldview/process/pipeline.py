@@ -75,8 +75,11 @@ def process_articles(config: Config, factory: sessionmaker[Session], reprocess: 
 
 def _process_one(s: Session, art: models.Article, tagger: CategoryTagger, hints: list[str],
                  default_category: str | None, cat_ids: dict, country_ids: dict, summary: ProcessSummary) -> None:
-    # Categories
-    tags = tagger.tag(art.title, art.summary, hints)
+    # Categories (horoscopes and similar are never intelligence: "Gemini" the star sign is not the AI model)
+    from worldview.intel.text import NOT_INTELLIGENCE_RE
+    tags = [] if NOT_INTELLIGENCE_RE.search(art.title or "") else tagger.tag(art.title, art.summary, hints)
+    if not tags and NOT_INTELLIGENCE_RE.search(art.title or ""):
+        default_category = None
     for t in tags:
         s.merge(models.ArticleCategory(article_id=art.id, category_id=cat_ids[t.key],
                                        score=t.score, method="keyword"))

@@ -694,6 +694,7 @@ sources:
     max_items: 15              # 100 product notes a day would swamp Technology
     enabled: true
     verified: true
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   - key: sciencedaily
     name: "ScienceDaily - All"
@@ -763,6 +764,7 @@ sources:
     reliability: 1.0
     enabled: true
     verified: true
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   - key: sebi
     name: "SEBI - Updates"
@@ -776,6 +778,7 @@ sources:
     reliability: 1.0
     enabled: true
     verified: true
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   - key: federal_reserve
     name: "US Federal Reserve - Press Releases"
@@ -835,6 +838,7 @@ sources:
     enabled: true
     verified: true
     notes: "Daily feed of new papers; replaces the API source, which robots.txt forbids."
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   # Example of a source that is refused in commercial mode (kept disabled as documentation).
   - key: guardian_api

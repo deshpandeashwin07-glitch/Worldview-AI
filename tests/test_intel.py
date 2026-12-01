@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from worldview.db import models
 from worldview.db.session import init_db, make_session_factory, session_scope
@@ -161,7 +161,7 @@ def _topics_for(cfg, items):
     with session_scope(factory) as s:
         ids = [_add(s, _src(s, k), t, summ, h) for k, t, summ, h in items]
     process_articles(cfg, factory)
-    assign_topics(factory)
+    assign_topics(factory, separate_sources={src.key for src in cfg.sources if not src.group_own_items})
     with factory() as s:
         return [s.get(models.Article, i).topic_id for i in ids], factory
 
@@ -366,3 +366,106 @@ def test_big_stories_not_split(cfg):
     assert t[0] == t[1] == t[2]
     assert t[3] == t[4] == t[5]
     assert t[0] != t[3]
+
+
+# Third laptop review: one realistic mix. Groups that must be together, and stories that must stay apart.
+REVIEW3 = [
+    # 0-4 Nvidia hearing (together)
+    ("france24", "Nvidia CEO Jensen Huang to face US Congress grilling over spy scandal", 20),
+    ("the_hindu_intl", "Nvidia's Huang faces U.S. Congress grilling over spy scandal", 19),
+    ("bbc_world", "Nvidia's Huang faces national security questions from Congress over alleged China spy", 12),
+    ("cnbc_top", "Jensen Huang faces a tightrope walk before Congress amid spy scandal", 11),
+    ("bbc_technology", "Three questions facing Nvidia's Jensen Huang as he appears before Congress", 10),
+    # 5-7 Nvidia, other stories (apart from the hearing)
+    ("techcrunch", "Nvidia is reportedly considering 'sweeping changes' to its board following the Jensen Huang crisis", 15),
+    ("cnbc_tech", "Nvidia names new compliance chief role reporting to Jensen Huang", 14),
+    ("indian_express", "Nvidia compliance chief, appointed to keep close eye on chip exports, to report to CEO Jensen Huang", 13),
+    # 8-11 four separate data breaches (apart)
+    ("bleepingcomputer", "easyDNS data breach exposes customer personal info, AWS keys", 30),
+    ("securityweek", "RuneScape dev discloses breach, warns players to change passwords", 29),
+    ("the_record", "SAT administrator College Board breached in AI-assisted attack", 28),
+    ("thehackernews", "1Password investigates breach claims after phishing campaign", 27),
+    # 12-14 separate hacker exploit stories (apart)
+    ("thehackernews", "Hackers exploit GeoServer flaw to deploy cryptominers", 26),
+    ("bleepingcomputer", "Hackers exploit Rejetto HFS to target Check Point servers", 25),
+    ("securityweek", "Hackers exploit Hex.pm package registry to push malicious packages", 24),
+    # 15-19 church fires (together), 20-21 attacks on journalists (apart from churches)
+    ("aljazeera", "Israeli settlers target churches in attacks on Palestinian villages", 9),
+    ("dw_all", "Israeli settlers who set fire to West Bank churches condemned as 'terrorists'", 8),
+    ("france24", "Israeli settlers vandalise, set fire to churches in occupied West Bank", 7),
+    ("bbc_world", "Israeli extremists set fire to churches in West Bank, drawing outrage", 6),
+    ("aljazeera", "Israeli settlers set fire to three churches in West Bank", 5),
+    ("the_hindu_intl", "Israel probes alleged attacks on foreign journalists in West Bank", 9),
+    ("the_hindu_intl", "Germany, Luxembourg condemn attack on journalists in West Bank", 7),
+    # 22-25 Pawar in hospital (together), 26 aide quits (apart)
+    ("times_of_india", "TV off, no newspaper: Sanjay Raut claims Sharad Pawar being imprisoned in hospital", 12),
+    ("economic_times", "Sharad Pawar 'imprisoned' in hospital: Raut", 11),
+    ("ndtv_top", "Sharad Pawar Watches Daughter's Speech From Hospital Amid House Arrest Claim", 10),
+    ("the_hindu_national", "Delimitation Bill: Sharad Pawar 'imprisoned' in hospital, cut off from outside developments, claims Raut", 9),
+    ("ndtv_top", "\"Party Treading Different Path\": Sharad Pawar Aide Quits Over Delimitation Bill", 8),
+    # 27 Kanimozhi (apart from Sule / NCP)
+    ("times_of_india", "'Have been called traitor': Kanimozhi defends Bill stance amid 'ED, ED' chants from Cong", 7),
+    ("times_of_india", "'Betrayal not in my blood': Supriya Sule defends NCP (SP)'s support for delimitation bill", 6),
+    # 29-31 Canada (together, including the military permit system article)
+    ("npr_news", "Canadian government detects suspected AI-assisted cyberattack", 9),
+    ("aljazeera", "Canada says some websites may go offline after 'AI-enabled' cyberattacks", 7),
+    ("dw_all", "Canada: AI-linked cyberattacks target government networks", 5),
+    # 32-34 AWS announcements (apart: one source, separate launches)
+    ("aws_whats_new", "Amazon EC2 C8g instances now available in additional regions", 20),
+    ("aws_whats_new", "Amazon EC2 M8g instances now available in Asia Pacific (Mumbai)", 19),
+    ("aws_whats_new", "Amazon EC2 R8g instances now available in Europe (Spain)", 18),
+    # 35-36 Germany domestic violence (apart)
+    ("dw_all", "Germany records highest domestic violence figures yet", 10),
+    ("dw_all", "Women's football team takes a stand against domestic violence", 9),
+]
+
+
+def test_third_review_mix(cfg):
+    t, _ = _topics_for(cfg, [(k, title, None, h) for k, title, h in REVIEW3])
+    together = [(0, 1, 2, 3, 4), (15, 16, 17, 18, 19), (22, 23, 24, 25), (29, 30, 31)]
+    for g in together:
+        assert len({t[i] for i in g}) == 1, [REVIEW3[i][1] for i in g]
+    apart = [(0, 5), (0, 6), (5, 6), (8, 9), (8, 10), (8, 11), (9, 10), (10, 11), (12, 13), (13, 14), (12, 14),
+             (15, 20), (15, 21), (22, 26), (27, 28), (32, 33), (33, 34), (32, 34), (35, 36)]
+    for i, j in apart:
+        assert t[i] != t[j], (REVIEW3[i][1], REVIEW3[j][1])
+
+
+def test_dry_run_saves_nothing(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        a = _add(s, _src(s, "krebs"), "MegaBank ransomware attack disrupts payments", hours_ago=1)
+    process_articles(cfg, factory)
+    r = assign_topics(factory, dry_run=True)
+    assert r.assigned == 1
+    with factory() as s:
+        assert s.get(models.Article, a).topic_id is None
+        assert s.scalar(select(func.count()).select_from(models.Topic)) == 0
+
+
+def test_rebuild_closes_emptied_topics_and_excluded_checked_once(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        _add(s, _src(s, "krebs"), "MegaBank ransomware attack disrupts payments", hours_ago=24 * 4)
+        shop = _add(s, _src(s, "wired"), "The 18 Best Cyber Monday TV Deals (2026)", hours_ago=2)
+    process_articles(cfg, factory)
+    first = assign_topics(factory, now=NOW - timedelta(days=0.5))
+    assert first.skipped_shopping == 1
+    assert assign_topics(factory).skipped_shopping == 0          # not re-checked every run
+    with factory() as s:
+        assert s.get(models.Article, shop).topic_excluded == "shopping"
+    assign_topics(factory, rebuild=True)
+    with factory() as s:
+        live = s.scalars(select(models.Topic).where(models.Topic.status.in_(("active", "dormant")))).all()
+        for t in live:
+            n = s.scalar(select(func.count()).select_from(models.Article).where(models.Article.topic_id == t.id))
+            assert n == t.article_count and n > 0
+
+
+def test_horoscopes_get_no_category(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        a = _add(s, _src(s, "livemint"), "Gemini Monthly Horoscope December-2026: love, career and money", hours_ago=1)
+    process_articles(cfg, factory)
+    with factory() as s:
+        assert s.get(models.Article, a).primary_category_id is None

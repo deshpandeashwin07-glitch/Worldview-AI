@@ -1,27 +1,31 @@
 """Group related articles from different sources into topics, without AI.
 
 A topic is one development (for example "MegaBank data breach") followed across
-sources and days. Each new article is compared with the open topics using word
-overlap weighted by rarity (TF-IDF cosine). It joins the closest topic when:
+sources and days. Wrongly joining two stories is worse than leaving one story
+split (it inflates source counts), so the rules are strict:
 
-- the match is strong enough, and
-- it shares at least two headline words with the topic, one of which says what
-  happened (an event word such as "shuts", "fined", "cyberattack"), not only
-  who. So "Apple fined by EU" and "Apple adds games" stay apart.
+Two ARTICLES match when, within 48 hours of each other, their headlines share:
+- at least two words (compared as word stems), and
+- a "who/what" anchor: a name or number that is not an ordinary word
+  (Canada, MegaBank, React2Keys, 182), and
+- an event word that says what happened ("shuts", "fined", "cyberattack"), and
+- enough of the shorter headline, weighted by rarity (overlap at least 0.30).
+Or, without the event word, the same headline reworded: overlap at least 0.60
+with four or more shared words. A shared company name alone ("Apple ...") or a
+shared theme alone ("hackers exploit ...") is never enough.
+Articles from the same source need a closer match (overlap 0.45), and sources marked
+`group_own_items: false` (AWS announcements, SEBI notices, arXiv) never match
+their own items: each notice is separate unless another source covers it.
 
-A very close match that shares four or more headline words may join without an
-event word. Duplicate copies always join their original's topic.
+An article joins a topic when it matches a member directly. In a topic of
+three or more articles it must match at least two members, so one loosely
+related article cannot pull in a different story. Topics that turn out to be
+the same development are merged when at least two article pairs across them
+match (one pair when either topic is a single article).
 
-After placing articles, open topics that turn out to be the same development
-are merged, but only when EVERY article of the smaller topic matches the
-larger one, so two stories cannot be chained together through one article.
-
-Not placed in topics: shopping round-ups and buying guides ("55 best deals").
-Regulator boilerplate ("Adjudication Order in the matter of") is ignored when
-comparing, so unrelated SEBI orders are not grouped.
-
-Topics with no new article for 3 days become dormant. Importance favours the
-number of independent sources and recent activity.
+Shopping round-ups and horoscopes are left out (recorded once per article).
+Regulator boilerplate ("Adjudication Order in the matter of") is ignored.
+Topics with no new article for 3 days become dormant.
 """
 
 from __future__ import annotations
@@ -32,26 +36,24 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from worldview.db import models
 from worldview.db.session import session_scope
-from worldview.intel.text import (LIVE_OR_ROUNDUP_RE, article_terms, build_idf, cosine, event_words,
-                                  headline_stems, is_not_intelligence, tfidf)
+from worldview.intel.text import (LIVE_OR_ROUNDUP_RE, anchor_words, article_terms, build_idf, cosine,
+                                  event_words, exclusion_reason, headline_stems, ordinary_words, tfidf)
 from worldview.process.dedupe import is_non_news
 
 log = logging.getLogger(__name__)
 
-MATCH_THRESHOLD = 0.25
+PAIR_WINDOW = timedelta(hours=48)
 MIN_SHARED_HEADLINE_WORDS = 2
-STRONG_MATCH = 0.40              # match without an event word needs this ...
-STRONG_SHARED_WORDS = 4          # ... and this many shared headline words
-RELAXED_MATCH = 0.18            # with an event word AND this many shared headline words,
-RELAXED_SHARED_WORDS = 4        # a lower similarity is enough (long headlines dilute the score)
-MERGE_THRESHOLD = 0.30           # topic-to-topic similarity for a merge
-MERGE_MEMBER_MIN = 0.15          # every member of the smaller topic must match the larger at least this much
-MERGE_GAP = timedelta(hours=36)  # topics must overlap or be this close in time
+EVENT_MATCH = 0.30               # headline overlap needed with a shared anchor and event word
+REWORD_MATCH = 0.60              # overlap needed without them ...
+REWORD_SHARED_WORDS = 4          # ... plus this many shared headline words
+SAME_SOURCE_MATCH = 0.45         # same outlet: needs a closer match
+QUORUM_FROM_SIZE = 3             # topics this big need two matching members
 OPEN_FOR = timedelta(days=3)
 LOOKBACK = timedelta(days=7)
 
@@ -64,6 +66,7 @@ class TopicSummary:
     merged: int = 0
     skipped_shopping: int = 0
     skipped_titles: list = field(default_factory=list)
+    emptied: int = 0
 
 
 def _utc(dt: datetime | None) -> datetime | None:
@@ -72,23 +75,49 @@ def _utc(dt: datetime | None) -> datetime | None:
     return dt
 
 
-class _OpenTopic:
-    def __init__(self, topic: models.Topic):
-        self.topic = topic
-        self.bag: Counter = Counter()
-        self.headline: Counter = Counter()
-        self.events: Counter = Counter()
-        self.members: list[models.Article] = []
+@dataclass
+class _Item:
+    art: models.Article
+    vec: dict
+    headline: set
+    events: set
+    anchors: set
+    when: datetime | None
+    source_key: str
 
-    def add(self, art: models.Article, bag: Counter) -> None:
-        self.bag.update(bag)
-        self.headline.update(headline_stems(art.title))
-        self.events.update(event_words(art.title, art.summary))
-        self.members.append(art)
 
-    def span(self) -> tuple[datetime, datetime]:
-        ds = [_utc(a.published_at) for a in self.members if a.published_at]
-        return (min(ds), max(ds)) if ds else (_utc(self.topic.first_seen), _utc(self.topic.last_seen))
+class Matcher:
+    """Decides whether two articles are about the same development."""
+
+    def __init__(self, separate_sources: set[str] | None = None, idf: dict | None = None,
+                 default_idf: float = 1.0):
+        self.separate = separate_sources or set()
+        self.idf = idf or {}
+        self.default_idf = default_idf
+
+    def _weight(self, words: set[str]) -> float:
+        return sum(self.idf.get(w, self.default_idf) for w in words)
+
+    def score(self, a: _Item, b: _Item) -> float:
+        """Overlap score if the pair matches, else 0."""
+        if a.when and b.when and abs(a.when - b.when) > PAIR_WINDOW:
+            return 0.0
+        same_source = a.art.source_id == b.art.source_id
+        if same_source and a.source_key in self.separate:
+            return 0.0
+        shared = a.headline & b.headline
+        if len(shared) < MIN_SHARED_HEADLINE_WORDS:
+            return 0.0
+        overlap = self._weight(shared) / max(min(self._weight(a.headline), self._weight(b.headline)), 1e-9)
+        if (a.anchors & b.anchors) and (a.events & b.events):
+            need = EVENT_MATCH
+        elif len(shared) >= REWORD_SHARED_WORDS:
+            need = REWORD_MATCH
+        else:
+            return 0.0
+        if same_source:
+            need = max(need, SAME_SOURCE_MATCH)
+        return overlap if overlap >= need else 0.0
 
 
 def importance(source_count: int, article_count: int, last_seen: datetime, now: datetime) -> float:
@@ -96,169 +125,191 @@ def importance(source_count: int, article_count: int, last_seen: datetime, now: 
     return round((2.0 * math.log1p(source_count) + 0.5 * math.log1p(article_count)) * math.exp(-hours / 48.0), 4)
 
 
-def _can_join(hw: set[str], ew: set[str], ot: _OpenTopic, score: float) -> bool:
-    shared = sum(1 for w in hw if ot.headline.get(w))
-    if shared < MIN_SHARED_HEADLINE_WORDS:
-        return False
-    has_event = any(ot.events.get(w) for w in ew)
-    if has_event and (score >= MATCH_THRESHOLD or (shared >= RELAXED_SHARED_WORDS and score >= RELAXED_MATCH)):
-        return True
-    return score >= STRONG_MATCH and shared >= STRONG_SHARED_WORDS
+def _accepts(matches: int, size: int) -> bool:
+    return matches >= (2 if size >= QUORUM_FROM_SIZE else 1)
 
 
-def assign_topics(factory: sessionmaker[Session], now: datetime | None = None,
-                  rebuild: bool = False) -> TopicSummary:
-    """Place new articles in topics. `rebuild` regroups the last 7 days only."""
+def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, rebuild: bool = False,
+                  separate_sources: set[str] | None = None, dry_run: bool = False) -> TopicSummary:
+    """Place new articles in topics.
+
+    rebuild: regroup the last 7 days (old topic rows are kept, marked merged).
+    dry_run: do everything in memory and roll back, to compare rules safely.
+    """
     now = now or datetime.now(timezone.utc)
     summary = TopicSummary()
     since = now - LOOKBACK
-    with session_scope(factory) as s:
+    s = factory()
+    try:
         if rebuild:
-            ids = select(models.Article.topic_id).where(models.Article.published_at >= since,
-                                                        models.Article.topic_id.is_not(None))
-            s.execute(update(models.Topic).where(models.Topic.id.in_(ids), models.Topic.status == "active")
-                      .values(status="merged"))
             s.execute(update(models.Article).where(models.Article.published_at >= since)
-                      .values(topic_id=None))
+                      .values(topic_id=None, topic_excluded=None))
 
+        src_keys = {r.id: r.key for r in s.scalars(select(models.Source))}
         window = s.scalars(select(models.Article).where(models.Article.published_at >= since,
                                                         models.Article.processed_at.is_not(None))
                            .order_by(models.Article.published_at, models.Article.id)).all()
         bags = {a.id: article_terms(a.title, a.summary) for a in window}
         idf, default_idf = build_idf(list(bags.values()))
+        ordinary = ordinary_words(window)
+        heads = {a.id: headline_stems(a.title) for a in window}
+        h_idf, h_default = build_idf([Counter(h) for h in heads.values()])
+        matcher = Matcher(separate_sources, h_idf, h_default)
+        items = {}
+        for a in window:
+            ev = event_words(a.title, a.summary, ordinary)
+            items[a.id] = _Item(a, tfidf(bags[a.id], idf, default_idf), heads[a.id], ev,
+                                anchor_words(a.title, ordinary) - ev, _utc(a.published_at),
+                                src_keys.get(a.source_id, ""))
 
-        open_topics: dict[int, _OpenTopic] = {}
+        members: dict[int, list[_Item]] = {}
+        topics: dict[int, models.Topic] = {}
         for t in s.scalars(select(models.Topic).where(models.Topic.status == "active")):
             if _utc(t.last_seen) < now - OPEN_FOR:
                 t.status = "dormant"
                 summary.dormant += 1
             else:
-                open_topics[t.id] = _OpenTopic(t)
+                topics[t.id] = t
+                members[t.id] = []
         for a in window:
-            if a.topic_id in open_topics:
-                open_topics[a.topic_id].add(a, bags[a.id])
-        vectors = {tid: tfidf(ot.bag, idf, default_idf) for tid, ot in open_topics.items()}
+            if a.topic_id in members:
+                members[a.topic_id].append(items[a.id])
 
-        by_id = {a.id: a for a in window}
         touched: set[int] = set()
         for art in window:
-            if art.topic_id is not None:
+            if art.topic_id is not None or art.topic_excluded:
                 continue
-            if is_not_intelligence(art.title):
+            reason = exclusion_reason(art.title)
+            if reason:
+                art.topic_excluded = reason
                 summary.skipped_shopping += 1
                 summary.skipped_titles.append(art.title)
-                log.info("Left out of topics (shopping/horoscope): %s", art.title)
+                log.info("Left out of topics (%s): %s", reason, art.title)
                 continue
-            target: _OpenTopic | None = None
-            if art.duplicate_of_id and by_id.get(art.duplicate_of_id) is not None:
-                root = by_id[art.duplicate_of_id]
-                target = open_topics.get(root.topic_id) if root.topic_id else None
+            it = items[art.id]
+            target = None
+            if art.duplicate_of_id and art.duplicate_of_id in items:
+                root_topic = items[art.duplicate_of_id].art.topic_id
+                target = root_topic if root_topic in members else None
             if target is None:
-                vec = tfidf(bags[art.id], idf, default_idf)
-                hw, ew = headline_stems(art.title), event_words(art.title, art.summary)
-                best, best_score = None, 0.0
-                for tid, ot in open_topics.items():
-                    score = cosine(vec, vectors[tid])
-                    if score > best_score and _can_join(hw, ew, ot, score):
-                        best, best_score = ot, score
+                best, best_key = None, (0, 0.0)
+                for tid, mem in members.items():
+                    scores = [matcher.score(it, m) for m in mem]
+                    hits = [x for x in scores if x > 0]
+                    if _accepts(len(hits), len(mem)):
+                        key = (len(hits), max(hits))
+                        if key > best_key:
+                            best, best_key = tid, key
                 target = best
             if target is None:
                 t = models.Topic(title=art.title, category_id=art.primary_category_id,
-                                 first_seen=_utc(art.published_at) or now,
-                                 last_seen=_utc(art.published_at) or now, status="active")
+                                 first_seen=it.when or now, last_seen=it.when or now, status="active")
                 s.add(t)
                 s.flush()
-                target = _OpenTopic(t)
-                open_topics[t.id] = target
+                topics[t.id], members[t.id] = t, []
+                target = t.id
                 summary.new_topics += 1
-            art.topic_id = target.topic.id
-            target.add(art, bags[art.id])
-            vectors[target.topic.id] = tfidf(target.bag, idf, default_idf)
-            touched.add(target.topic.id)
+            art.topic_id = target
+            members[target].append(it)
+            touched.add(target)
             summary.assigned += 1
 
-        summary.merged = _merge_topics(open_topics, vectors, bags, idf, default_idf, touched)
-        member_ids = [a.id for tid in touched if tid in open_topics for a in open_topics[tid].members]
-        cat_scores: dict[int, list[tuple[int, float]]] = {}
-        for i in range(0, len(member_ids), 500):
-            for aid, cid, sc in s.execute(select(models.ArticleCategory.article_id, models.ArticleCategory.category_id,
-                                                 models.ArticleCategory.score)
-                                          .where(models.ArticleCategory.article_id.in_(member_ids[i:i + 500]))):
-                cat_scores.setdefault(aid, []).append((cid, sc))
-        for tid in touched:
-            if tid in open_topics:
-                _refresh_topic(open_topics[tid], vectors[tid], bags, idf, default_idf, now, cat_scores)
-        for tid, ot in open_topics.items():
-            if tid not in touched and ot.members:
-                ot.topic.importance = importance(ot.topic.source_count, ot.topic.article_count,
-                                                 _utc(ot.topic.last_seen), now)
+        summary.merged = _merge_topics(members, topics, matcher, touched)
 
-    log.info("Topics: %d articles assigned, %d new topics, %d merged, %d dormant, %d shopping skipped",
-             summary.assigned, summary.new_topics, summary.merged, summary.dormant, summary.skipped_shopping)
+        cat_scores = _category_scores(s, [i.art.id for tid in touched for i in members.get(tid, [])])
+        for tid in touched:
+            if members.get(tid):
+                _refresh_topic(topics[tid], members[tid], cat_scores, now)
+        for tid, mem in members.items():
+            if tid not in touched and mem:
+                t = topics[tid]
+                t.importance = importance(t.source_count, t.article_count, _utc(t.last_seen), now)
+        summary.emptied = _close_empty_topics(s)
+
+        if dry_run:
+            s.rollback()
+        else:
+            s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
+
+    log.info("Topics%s: %d articles assigned, %d new topics, %d merged, %d dormant, %d left out, %d emptied",
+             " (dry run)" if dry_run else "", summary.assigned, summary.new_topics, summary.merged,
+             summary.dormant, summary.skipped_shopping, summary.emptied)
     return summary
 
 
-def _merge_topics(open_topics: dict[int, _OpenTopic], vectors: dict, bags: dict, idf: dict,
-                  default_idf: float, touched: set[int]) -> int:
-    """Merge open topics about the same development. Checked against whole topics."""
+def _merge_topics(members: dict[int, list[_Item]], topics: dict, matcher: Matcher, touched: set[int]) -> int:
+    """Merge open topics about the same development, judged on article pairs."""
     merged = 0
     changed = True
     while changed:
         changed = False
-        ids = sorted((tid for tid, ot in open_topics.items() if ot.members),
-                     key=lambda t: -len(open_topics[t].members))
-        for i, big_id in enumerate(ids):
-            big = open_topics.get(big_id)
-            if big is None or not big.members:
+        ids = sorted((t for t in members if members[t]), key=lambda t: -len(members[t]))
+        for i, big in enumerate(ids):
+            if not members.get(big):
                 continue
-            b_start, b_end = big.span()
-            for small_id in ids[i + 1:]:
-                small = open_topics.get(small_id)
-                if small is None or not small.members or (big_id not in touched and small_id not in touched):
+            for small in ids[i + 1:]:
+                if not members.get(small) or (big not in touched and small not in touched):
                     continue
-                s_start, s_end = small.span()
-                if s_start - b_end > MERGE_GAP or b_start - s_end > MERGE_GAP:
+                hits = sum(1 for a in members[small] for b in members[big] if matcher.score(a, b) > 0)
+                need = 1 if min(len(members[small]), len(members[big])) == 1 else 2
+                if hits < need:
                     continue
-                shared = sum(1 for w in small.headline if big.headline.get(w))
-                topic_sim = cosine(vectors[big_id], vectors[small_id])
-                has_event = any(big.events.get(w) for w in small.events)
-                ok = (has_event and shared >= MIN_SHARED_HEADLINE_WORDS and
-                      (topic_sim >= MERGE_THRESHOLD or (shared >= RELAXED_SHARED_WORDS and topic_sim >= RELAXED_MATCH))) \
-                    or (topic_sim >= STRONG_MATCH and shared >= STRONG_SHARED_WORDS)
-                if not ok:
-                    log.debug("No merge %d<-%d: similarity %.3f, %d shared words, event word %s",
-                              big_id, small_id, topic_sim, shared, has_event)
-                    continue
-                if any(cosine(tfidf(bags[a.id], idf, default_idf), vectors[big_id]) < MERGE_MEMBER_MIN
-                       for a in small.members):
-                    continue
-                for a in small.members:
-                    a.topic_id = big_id
-                    big.add(a, bags[a.id])
-                small.members = []
-                small.topic.status = "merged"
-                small.topic.article_count = small.topic.source_count = 0
-                small.topic.importance = 0.0
-                vectors[big_id] = tfidf(big.bag, idf, default_idf)
-                touched.add(big_id)
-                touched.discard(small_id)
+                for it in members[small]:
+                    it.art.topic_id = big
+                members[big].extend(members[small])
+                members[small] = []
+                t = topics[small]
+                t.status, t.article_count, t.source_count, t.importance = "merged", 0, 0, 0.0
+                touched.add(big)
+                touched.discard(small)
                 merged += 1
                 changed = True
     return merged
 
 
-def _refresh_topic(ot: _OpenTopic, vec: dict, bags: dict, idf: dict, default_idf: float, now: datetime,
-                   cat_scores: dict | None = None) -> None:
-    t, members = ot.topic, ot.members
-    if not members:
-        return
-    dates = [_utc(a.published_at) for a in members if a.published_at]
-    t.article_count = len(members)
-    t.source_count = len({a.source_id for a in members})
+def _close_empty_topics(s: Session) -> int:
+    """Active or dormant topics left with no articles (after a rebuild or merge) are marked merged."""
+    s.flush()
+    used = select(models.Article.topic_id).where(models.Article.topic_id.is_not(None)).distinct()
+    empty = s.scalars(select(models.Topic).where(models.Topic.status.in_(("active", "dormant")),
+                                                 models.Topic.id.not_in(used))).all()
+    for t in empty:
+        t.status, t.article_count, t.source_count, t.importance = "merged", 0, 0, 0.0
+    # Recount dormant topics that lost some articles.
+    counts = dict(s.execute(select(models.Article.topic_id, func.count()).where(models.Article.topic_id.is_not(None))
+                            .group_by(models.Article.topic_id)).all())
+    for t in s.scalars(select(models.Topic).where(models.Topic.status == "dormant")):
+        if counts.get(t.id, 0) != t.article_count:
+            arts = s.scalars(select(models.Article).where(models.Article.topic_id == t.id)).all()
+            t.article_count = len(arts)
+            t.source_count = len({a.source_id for a in arts})
+    return len(empty)
+
+
+def _category_scores(s: Session, ids: list[int]) -> dict[int, list[tuple[int, float]]]:
+    out: dict[int, list[tuple[int, float]]] = {}
+    for i in range(0, len(ids), 500):
+        for aid, cid, sc in s.execute(select(models.ArticleCategory.article_id, models.ArticleCategory.category_id,
+                                             models.ArticleCategory.score)
+                                      .where(models.ArticleCategory.article_id.in_(ids[i:i + 500]))):
+            out.setdefault(aid, []).append((cid, sc))
+    return out
+
+
+def _refresh_topic(t: models.Topic, mem: list[_Item], cat_scores: dict, now: datetime) -> None:
+    arts = [i.art for i in mem]
+    dates = [i.when for i in mem if i.when]
+    t.article_count = len(arts)
+    t.source_count = len({a.source_id for a in arts})
     if dates:
         t.first_seen, t.last_seen = min(dates), max(dates)
-    t.category_id = topic_category(members, cat_scores or {})
-    t.title = best_title(members, vec, bags, idf, default_idf)
+    t.category_id = topic_category(arts, cat_scores)
+    t.title = best_title(mem)
     t.importance = importance(t.source_count, t.article_count, _utc(t.last_seen), now)
 
 
@@ -275,11 +326,11 @@ def topic_category(members: list[models.Article], cat_scores: dict) -> int | Non
     return max(cands, key=lambda c: (total[c], primary[c], -c))
 
 
-def best_title(members: list[models.Article], vec: dict, bags: dict, idf: dict, default_idf: float) -> str:
-    """The headline closest to the topic as a whole; live blogs, explainers and round-ups only as a last resort."""
-    plain = [a for a in members if a.duplicate_of_id is None
-             and not LIVE_OR_ROUNDUP_RE.search(a.title) and not is_non_news(a.title)]
-    pool = plain or members
-    return max(pool, key=lambda a: (round(cosine(tfidf(bags[a.id], idf, default_idf), vec), 3),
-                                    -(_utc(a.published_at) or datetime.max.replace(tzinfo=timezone.utc)).timestamp())
-               ).title
+def best_title(mem: list[_Item]) -> str:
+    """The headline most similar to the other members; live blogs and explainers only as a last resort."""
+    plain = [i for i in mem if not LIVE_OR_ROUNDUP_RE.search(i.art.title) and not is_non_news(i.art.title)]
+    pool = plain or mem
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    return max(pool, key=lambda i: (i.art.duplicate_of_id is None,
+                                    round(sum(cosine(i.vec, o.vec) for o in mem if o is not i), 3),
+                                    -(i.when or far).timestamp())).art.title

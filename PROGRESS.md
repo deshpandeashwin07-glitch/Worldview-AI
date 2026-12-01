@@ -236,3 +236,23 @@ Nvidia hearing, Anthropic delay) were still split. Fixes:
 - Trends: more vague words removed; a day only counts towards the baseline when collection ran in
   at least 12 different hours and reached at least half the usual sources
 - 182 automated tests
+
+Third laptop review (2026-12-01): the filter fix worked (all 54 left-out titles were shopping or
+horoscopes), but looser matching dropped accuracy to 13 of 25 (52%): big topics pulled in other
+stories (four separate breaches in one topic, Nvidia board news inside the hearing topic). Joining
+two stories is worse than splitting one, so matching was redesigned around article pairs:
+- Two articles match only if their headlines share a name or number (an "anchor", e.g. Canada,
+  React2Keys, 182) AND an event word, and enough of the shorter headline; or they are the same
+  headline reworded. A shared company alone or a shared theme alone ("hackers exploit") is never
+  enough. Words other articles use in lower case count as ordinary words, which handles Title Case
+- A topic of 3+ articles accepts a new article only if it matches two members; topics merge only
+  when two article pairs across them match
+- `group_own_items: false` for AWS, SEBI, RBI and arXiv: their items never group with each other
+- Subject nouns (bill, law, model, policy, rate) and reporting verbs no longer count as events
+- `analyse --dry-run` regroups in memory and saves nothing, for comparing rules
+- After a rebuild, topics left empty are marked merged with zero counts; dormant counts are fixed
+- Left-out articles are recorded once (`topic_excluded`), not re-checked and re-logged every run
+- Horoscopes get no category ("Gemini" the sign is not the AI model); `cyber-attack*` added
+- Country adjectives come from a fixed list (no more eurozone -> EU); more vague trend words removed
+- A day counts towards the trend baseline with collection in at least 8 different hours
+- 186 automated tests, including one realistic mix of every right and wrong group from the review

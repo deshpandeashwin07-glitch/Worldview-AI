@@ -6,7 +6,6 @@ import math
 import re
 from collections import Counter
 
-from worldview.process.countries import ALIASES
 from worldview.process.dedupe import STOPWORDS
 
 # Words too common in news headlines to say anything about a topic or trend.
@@ -14,7 +13,7 @@ GENERIC = set("""report reports reported update updates news today week year yea
 first big top key major help helps make makes get gets set sets via amid group company companies firm firms
 people world global launch launches launched use uses using now one two three million billion per cent percent
 time back know like also another other own see sees look looks call calls plan plans move moves
-he she they his her their them we our you your i me my""".split())
+he she they his her their them we our you your i me my reportedly reporting considering following according""".split())
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-']+|\d+(?:\.\d+)?%?")
 
@@ -36,8 +35,8 @@ detect warn alert launch release unveil announce acquire acquisition merge merge
 fund funding raise invest stake layoff cut resign quit appoint hire fire elect election vote win won lost defeat
 kill dead die death injure injury strike bomb missile war ceasefire truce protest riot storm flood earthquake
 wildfire crash collapse shut shutdown close closure open reopen border visit meet summit talks agreement treaty pact tariff tax rate
-inflation recession default bankrupt bankruptcy delay postpone pause cancel recall approve reject veto pass bill law
-act regulation regulator policy guideline consultation opt train model execute execution extradite deport""".split())
+inflation recession default bankrupt bankruptcy delay postpone pause cancel recall approve reject veto pass
+execute execution extradite deport""".split())
 
 
 def stem(w: str) -> str:
@@ -54,7 +53,7 @@ def stem(w: str) -> str:
 
 
 _EVENT_EXACT = {stem(e) for e in EVENT_STEMS}
-_EVENT_PREFIX = ("vulnerab", "investigat", "regulat", "cyberattack")
+_EVENT_PREFIX = ("vulnerab", "investigat", "cyberattack")
 
 
 def is_event_word(w: str) -> bool:
@@ -67,19 +66,23 @@ def strip_boilerplate(text: str | None) -> str:
     return BOILERPLATE_RE.sub(" ", text or "")
 
 
-def _demonyms() -> dict[str, str]:
-    """canadian -> canada, chinese -> china: adjectives that share the country's stem."""
-    out = {}
-    for names in ALIASES.values():
-        canon = names[0].lower()
-        for a in names[1:]:
-            a = a.lower()
-            if " " not in a and a[:4] == canon[:4] and a != canon:
-                out[a] = canon
-    return out
+# Country adjectives -> country, so "Canadian government" matches "Canada". A fixed list:
+# guessing from spelling maps "eurozone" to the EU and misses "British", "French".
+DEMONYMS = {
+    "canadian": "canada", "indian": "india", "chinese": "china", "american": "united states",
+    "british": "britain", "english": "britain", "french": "france", "german": "germany", "spanish": "spain",
+    "italian": "italy", "dutch": "netherlands", "swiss": "switzerland", "japanese": "japan", "korean": "korea",
+    "russian": "russia", "ukrainian": "ukraine", "israeli": "israel", "palestinian": "palestine",
+    "iranian": "iran", "iraqi": "iraq", "syrian": "syria", "lebanese": "lebanon", "turkish": "turkey",
+    "saudi": "saudi arabia", "emirati": "uae", "pakistani": "pakistan", "bangladeshi": "bangladesh",
+    "afghan": "afghanistan", "nepali": "nepal", "sri lankan": "sri lanka", "australian": "australia",
+    "brazilian": "brazil", "mexican": "mexico", "estonian": "estonia", "polish": "poland", "swedish": "sweden",
+    "norwegian": "norway", "danish": "denmark", "finnish": "finland", "irish": "ireland", "egyptian": "egypt",
+    "nigerian": "nigeria", "south african": "south africa", "taiwanese": "taiwan", "vietnamese": "vietnam",
+    "indonesian": "indonesia", "singaporean": "singapore", "malaysian": "malaysia", "filipino": "philippines",
+    "thai": "thailand", "venezuelan": "venezuela", "argentine": "argentina", "argentinian": "argentina",
+}
 
-
-DEMONYMS = _demonyms()
 
 
 def words(text: str | None) -> list[str]:
@@ -145,16 +148,19 @@ def headline_stems(title: str) -> set[str]:
     return {stem(w) for w in words(title)}
 
 
-def event_words(title: str, summary: str | None) -> set[str]:
+def event_words(title: str, summary: str | None, ordinary: set[str] | None = None) -> set[str]:
     """Stems of headline words that describe what happened, not who.
 
     A word counts when it is a known event word ("shuts", "Cyberattack",
     "fined"), whatever its case, or when it appears in lower case somewhere in
-    the title or summary (so it is an ordinary word, not a name). Names such as
+    the title or summary, or in other articles (`ordinary`), so it is an
+    ordinary word, not a name. Names such as
     Apple or App Store do not count, so two stories that only share a company
     name stay apart.
     """
     lower_seen = {w.lower() for w in _WORD_RE.findall(f"{title} {summary or ''}") if w[:1].islower()}
+    if ordinary:
+        lower_seen |= ordinary          # Title Case headlines: words other articles use in lower case
     return {stem(w) for w in words(title)
             if is_event_word(w) or (w in lower_seen and w not in WEAK_WORDS)}
 
@@ -162,7 +168,7 @@ def event_words(title: str, summary: str | None) -> set[str]:
 # Ordinary words too vague to show two headlines describe the same event.
 WEAK_WORDS = set("""against word words back board government officials official state country party leader leaders
 home public services service users user people news questions question claims claim role amid plan plans team
-need needs life way part case cases issue issues""".split())
+need needs life way part case cases issue issues bill bills law laws act model models policy rate rates""".split())
 
 
 SHOPPING_RE = re.compile(
@@ -189,10 +195,36 @@ def is_shopping(title: str | None) -> bool:
     return bool(SHOPPING_RE.search(t)) and not NEWS_ABOUT_SALES_RE.search(t)
 
 
+def exclusion_reason(title: str | None) -> str | None:
+    """Why an article is not intelligence ("shopping", "horoscope"), or None."""
+    if is_shopping(title):
+        return "shopping"
+    if NOT_INTELLIGENCE_RE.search(title or ""):
+        return "horoscope"
+    return None
+
+
 def is_not_intelligence(title: str | None) -> bool:
     """Shopping guides, horoscopes and similar: left out of topics and trends."""
-    return is_shopping(title) or bool(NOT_INTELLIGENCE_RE.search(title or ""))
+    return exclusion_reason(title) is not None
 
 
 LIVE_OR_ROUNDUP_RE = re.compile(r"^\s*(who|what|why|how|where|when) (is|was|are|were|did|does)\b|\blive\b|live updates|as it happened|\bnewsletter\b|\bbriefing\b|"
                                 r"morning brief|top stories|week in review|\bvideo:", re.IGNORECASE)
+
+
+def ordinary_words(articles, min_articles: int = 2) -> set[str]:
+    """Words seen in lower case in at least `min_articles` titles or summaries: not names."""
+    seen: Counter = Counter()
+    for a in articles:
+        seen.update({w.lower() for w in _WORD_RE.findall(f"{a.title} {a.summary or ''}") if w[:1].islower()})
+    return {w for w, n in seen.items() if n >= min_articles}
+
+
+def anchor_words(title: str, ordinary: set[str]) -> set[str]:
+    """Stems of headline names and numbers ("who/what"): words never used as ordinary words."""
+    out = set()
+    for w in words(title):
+        if any(ch.isdigit() for ch in w) or (w not in ordinary and w not in WEAK_WORDS and not is_event_word(w)):
+            out.add(stem(w))
+    return out

@@ -172,7 +172,7 @@ def cmd_run_cycle(cfg) -> int:
         with HeavyJobLock(cfg.data_dir / "locks", "run-cycle"):
             c = collect(cfg, factory, use_lock=False)
             p = process_articles(cfg, factory)
-            t = assign_topics(factory)
+            t = assign_topics(factory, separate_sources=_separate_sources(cfg))
             compute_trends(factory)
     except JobLocked as exc:
         print(f"Skipped: {exc}")
@@ -187,7 +187,11 @@ def cmd_run_cycle(cfg) -> int:
     return 0
 
 
-def cmd_analyse(cfg, rebuild: bool) -> int:
+def _separate_sources(cfg) -> set[str]:
+    return {src.key for src in cfg.sources if not src.group_own_items}
+
+
+def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
     from worldview.db.session import init_db, make_session_factory
     from worldview.intel.topics import assign_topics
     from worldview.intel.trends import compute_trends
@@ -196,11 +200,13 @@ def cmd_analyse(cfg, rebuild: bool) -> int:
     factory = make_session_factory(init_db(cfg))
     try:
         with HeavyJobLock(cfg.data_dir / "locks", "analyse"):
-            t = assign_topics(factory, rebuild=rebuild)
-            n = compute_trends(factory)
+            t = assign_topics(factory, rebuild=rebuild, separate_sources=_separate_sources(cfg), dry_run=dry_run)
+            n = 0 if dry_run else compute_trends(factory)
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         return 0
+    if dry_run:
+        print("Dry run: nothing was saved.")
     print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.merged} merged, "
           f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides or horoscopes left out). "
           f"Trends: {n} daily counts updated.")
@@ -390,7 +396,8 @@ def main(argv: list[str] | None = None) -> int:
     proc.add_argument("--reprocess", action="store_true", help="redo all articles (after editing keywords)")
     sub.add_parser("run-cycle", help="collect, process and analyse (the hourly job)")
     an = sub.add_parser("analyse", help="group articles into topics and update trends")
-    an.add_argument("--rebuild", action="store_true", help="regroup all recent articles from scratch")
+    an.add_argument("--rebuild", action="store_true", help="regroup the last 7 days from scratch")
+    an.add_argument("--dry-run", action="store_true", help="show what would happen without saving anything")
     top = sub.add_parser("topics", help="most important current topics")
     top.add_argument("--limit", type=int, default=15)
     top.add_argument("--category", help="category key, e.g. cybersecurity")
@@ -436,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run-cycle":
             return cmd_run_cycle(cfg)
         if args.command == "analyse":
-            return cmd_analyse(cfg, args.rebuild)
+            return cmd_analyse(cfg, args.rebuild, args.dry_run)
         if args.command == "topics":
             return cmd_topics(cfg, args.limit, args.category, args.all)
         if args.command == "trends":
