@@ -17,7 +17,7 @@ Plan: "Worldview AI: Architecture and Development Plan" (approved 1 December 202
 | Phase | Status | Notes |
 | --- | --- | --- |
 | 1. Foundation | Done | 29 tests pass on the laptop; Ollama deferred to Phase 4 |
-| 2. Data collection | In progress | Collector built; 71 candidate sources awaiting a real run on the laptop |
+| 2. Data collection | Done, pending 24-hour run | 60 verified sources, 2,819 articles collected on the laptop |
 | 3. Database and de-duplication | Not started | Schema already in place |
 | 4. Intelligence engine | Not started | Model choice depends on laptop benchmark |
 | 5. Dashboard and search | Not started | |
@@ -75,7 +75,7 @@ Built:
 - Source health per run (collection_runs table) and per source (last status, failures)
 - Commands: `collect`, `sources`, `latest`
 - 72 candidate sources in config/sources.yaml (60 enabled after the first laptop runs), all `verified: false`
-- 74 automated tests
+- 76 automated tests
 
 First laptop run (2026-12-01): 2,637 articles from 59 of 71 sources in 47 s, peak memory about
 85 MB; second run added 13 (duplicate protection works). Fixes made after it:
@@ -99,9 +99,26 @@ Second laptop run (2026-12-01): 74 tests; findings and fixes:
   arXiv is now collected through its RSS feed (arxiv_rss)
 - `latest` shows "~" before estimated dates without hiding a digit
 
+Third laptop run (2026-12-01): 74 tests pass; `redact` cleaned PANs from 10 SEBI articles (no
+Aadhaar false matches); `refresh-dates` corrected all 40 SEBI/RBI dates with nothing deleted;
+collection: 60 sources, 0 failed or blocked, 156 new, peak memory about 92 MB; 2,819 articles.
+Follow-up fixes:
+- Links containing a PAN (9 SEBI order URLs, lower case) are kept as the citation but flagged
+  `link_has_identifier`; reports and the newsletter must never publish those links
+- Older databases are upgraded automatically (new columns added, nothing dropped)
+- feedparser deprecation warning removed
+- All 60 enabled sources marked `verified: true`
+
+Open items carried to Phase 3:
+- arxiv_rss publishes about 1,700 papers a day; only 150 are kept per run, unranked. Phase 3 will
+  rank papers by relevance to the categories before the cap is applied
+- CISA (vulnerabilities and advisories) is not collected because cisa.gov refuses bots; look for
+  a permitted alternative (for example the NVD API) in Phase 3
+- Commercial-use terms of each publisher still need a human check before newsletter use
+
 Deferred: full article text extraction (trafilatura) moves to Phase 4, where the analysis needs it.
 
 Gate to finish Phase 2:
-- [x] All tests pass in the cloud (74)
-- [ ] Real collection on the laptop; broken sources disabled, working ones marked verified
+- [x] All tests pass in the cloud (76)
+- [x] Real collection on the laptop; broken sources disabled, 60 working ones marked verified
 - [ ] 24 hours of hourly collection without errors (runs with Phase 6 scheduling, or manually)

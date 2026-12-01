@@ -7,7 +7,7 @@
 #                headlines_only -> paywalled: store headline, date, link only
 #                non_commercial -> free terms forbid commercial use (refused in commercial mode)
 #   reliability  0.0 - 1.0 weight used in importance scoring (editable)
-#   verified     set to true only after Phase 2 testing on the real network
+#   verified     true = collected successfully from the laptop (2026-12-01 test runs)
 #   parser       feed (RSS/Atom, default) | cisa_kev   - how to read the response
 #   max_items    most items stored per run (default 200)
 #   timezone     zone for dates the source gives without one, e.g. "+05:30" (default UTC)
@@ -25,7 +25,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: bbc_technology
     name: "BBC News - Technology"
@@ -36,7 +36,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: techcrunch
     name: "TechCrunch"
@@ -47,7 +47,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: mit_tech_review
     name: "MIT Technology Review"
@@ -58,7 +58,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: bleepingcomputer
     name: "BleepingComputer"
@@ -69,7 +69,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: krebs
     name: "Krebs on Security"
@@ -80,7 +80,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: cisa_kev
     name: "CISA Known Exploited Vulnerabilities"
@@ -118,7 +118,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: edpb_news
     name: "European Data Protection Board - News"
@@ -129,7 +129,7 @@ sources:
     licence: open
     reliability: 1.0
     enabled: true
-    verified: false
+    verified: true
 
   # ---- Phase 2 expansion: candidates, enabled for testing; verified after a real run ----
 
@@ -142,7 +142,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: aljazeera
     name: "Al Jazeera - All News"
@@ -153,7 +153,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: dw_all
     name: "Deutsche Welle - All"
@@ -164,7 +164,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: france24
     name: "France 24 - English"
@@ -175,7 +175,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: npr_news
     name: "NPR News"
@@ -186,7 +186,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: un_news
     name: "UN News"
@@ -209,7 +209,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: the_hindu_national
     name: "The Hindu - National"
@@ -220,7 +220,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: indian_express
     name: "The Indian Express"
@@ -231,7 +231,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: times_of_india
     name: "Times of India - Top Stories"
@@ -242,7 +242,7 @@ sources:
     licence: open
     reliability: 0.7
     enabled: true
-    verified: false
+    verified: true
 
   - key: ndtv_top
     name: "NDTV - Top Stories"
@@ -253,7 +253,7 @@ sources:
     licence: open
     reliability: 0.75
     enabled: true
-    verified: false
+    verified: true
 
   - key: cnbc_finance
     name: "CNBC - Finance"
@@ -264,7 +264,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: cnbc_tech
     name: "CNBC - Technology"
@@ -275,7 +275,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: marketwatch
     name: "MarketWatch - Top Stories"
@@ -298,7 +298,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: livemint
     name: "Mint - News"
@@ -309,7 +309,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: business_standard
     name: "Business Standard - Latest"
@@ -344,7 +344,7 @@ sources:
     licence: open
     reliability: 0.75
     enabled: true
-    verified: false
+    verified: true
 
   - key: yourstory
     name: "YourStory"
@@ -355,7 +355,7 @@ sources:
     licence: open
     reliability: 0.7
     enabled: true
-    verified: false
+    verified: true
 
   - key: crunchbase_news
     name: "Crunchbase News"
@@ -366,7 +366,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: fortune
     name: "Fortune"
@@ -377,7 +377,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: ft_home
     name: "Financial Times (headlines only)"
@@ -388,7 +388,7 @@ sources:
     licence: headlines_only
     reliability: 0.95
     enabled: true
-    verified: false
+    verified: true
 
   - key: wsj_world
     name: "Wall Street Journal - World (headlines only)"
@@ -411,7 +411,7 @@ sources:
     licence: headlines_only
     reliability: 0.95
     enabled: true
-    verified: false
+    verified: true
 
   - key: techcrunch_ai
     name: "TechCrunch - AI"
@@ -422,7 +422,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: venturebeat
     name: "VentureBeat"
@@ -445,7 +445,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: deepmind_blog
     name: "Google DeepMind - Blog"
@@ -456,7 +456,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: openai_news
     name: "OpenAI - News"
@@ -467,7 +467,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: huggingface_blog
     name: "Hugging Face - Blog"
@@ -478,7 +478,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: microsoft_research
     name: "Microsoft Research - Blog"
@@ -489,7 +489,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: cisa_advisories
     name: "CISA - Cybersecurity Advisories"
@@ -512,7 +512,7 @@ sources:
     licence: open
     reliability: 1.0
     enabled: true
-    verified: false
+    verified: true
 
   - key: thehackernews
     name: "The Hacker News"
@@ -523,7 +523,7 @@ sources:
     licence: open
     reliability: 0.75
     enabled: true
-    verified: false
+    verified: true
 
   - key: darkreading
     name: "Dark Reading"
@@ -534,7 +534,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: securityweek
     name: "SecurityWeek"
@@ -545,7 +545,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: the_record
     name: "The Record (Recorded Future News)"
@@ -556,7 +556,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: schneier
     name: "Schneier on Security"
@@ -567,7 +567,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: msrc_blog
     name: "Microsoft Security Response Center"
@@ -590,7 +590,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: ars_technica
     name: "Ars Technica"
@@ -601,7 +601,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: the_verge
     name: "The Verge"
@@ -612,7 +612,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: wired
     name: "Wired"
@@ -623,7 +623,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: engadget
     name: "Engadget"
@@ -634,7 +634,7 @@ sources:
     licence: open
     reliability: 0.75
     enabled: true
-    verified: false
+    verified: true
 
   - key: the_register
     name: "The Register"
@@ -657,7 +657,7 @@ sources:
     licence: open
     reliability: 0.9
     enabled: true
-    verified: false
+    verified: true
 
   - key: rest_of_world
     name: "Rest of World"
@@ -668,7 +668,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: github_blog
     name: "GitHub Blog"
@@ -679,7 +679,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: aws_whats_new
     name: "AWS - What's New"
@@ -690,7 +690,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: sciencedaily
     name: "ScienceDaily - All"
@@ -701,7 +701,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: phys_org
     name: "Phys.org"
@@ -712,7 +712,7 @@ sources:
     licence: open
     reliability: 0.8
     enabled: true
-    verified: false
+    verified: true
 
   - key: nature_news
     name: "Nature"
@@ -723,7 +723,7 @@ sources:
     licence: open
     reliability: 0.95
     enabled: true
-    verified: false
+    verified: true
 
   - key: nist_news
     name: "NIST - News"
@@ -734,7 +734,7 @@ sources:
     licence: open
     reliability: 0.95
     enabled: true
-    verified: false
+    verified: true
 
   - key: pib_india
     name: "Press Information Bureau (India)"
@@ -758,7 +758,7 @@ sources:
     licence: open
     reliability: 1.0
     enabled: true
-    verified: false
+    verified: true
 
   - key: sebi
     name: "SEBI - Updates"
@@ -770,7 +770,7 @@ sources:
     licence: open
     reliability: 1.0
     enabled: true
-    verified: false
+    verified: true
 
   - key: federal_reserve
     name: "US Federal Reserve - Press Releases"
@@ -781,7 +781,7 @@ sources:
     licence: open
     reliability: 1.0
     enabled: true
-    verified: false
+    verified: true
 
   - key: ecb_press
     name: "European Central Bank - Press"
@@ -792,7 +792,7 @@ sources:
     licence: open
     reliability: 1.0
     enabled: true
-    verified: false
+    verified: true
 
   - key: ftc_press
     name: "US FTC - Press Releases"
@@ -803,7 +803,7 @@ sources:
     licence: open
     reliability: 1.0
     enabled: true
-    verified: false
+    verified: true
 
   - key: noyb
     name: "noyb - European Center for Digital Rights"
@@ -814,7 +814,7 @@ sources:
     licence: open
     reliability: 0.85
     enabled: true
-    verified: false
+    verified: true
 
   - key: arxiv_rss
     name: "arXiv RSS - AI, NLP, ML, Security (new papers)"
@@ -826,7 +826,7 @@ sources:
     reliability: 0.8
     max_items: 150
     enabled: true
-    verified: false
+    verified: true
     notes: "Daily feed of new papers; replaces the API source, which robots.txt forbids."
 
   # Example of a source that is refused in commercial mode (kept disabled as documentation).

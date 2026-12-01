@@ -75,10 +75,39 @@ def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
         session.close()
 
 
+def add_missing_columns(engine: Engine) -> list[str]:
+    """Light migration: add columns that newer code defines to existing SQLite tables.
+
+    create_all() makes new tables but never changes existing ones. Only additive
+    changes are handled here; nothing is ever dropped or rewritten.
+    """
+    added: list[str] = []
+    if engine.dialect.name != "sqlite":
+        return added
+    with engine.begin() as conn:
+        for table in models.Base.metadata.sorted_tables:
+            have = {row[1] for row in conn.execute(text(f"PRAGMA table_info('{table.name}')"))}
+            if not have:
+                continue
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl_type = col.type.compile(dialect=engine.dialect)
+                default = ""
+                if col.server_default is not None:
+                    default = f" DEFAULT {col.server_default.arg}"
+                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl_type}{default}'))
+                added.append(f"{table.name}.{col.name}")
+    for name in added:
+        log.info("Database upgraded: added column %s", name)
+    return added
+
+
 def init_db(config: Config, engine: Engine | None = None) -> Engine:
-    """Create all tables (safe to run repeatedly) and sync reference data."""
+    """Create all tables (safe to run repeatedly), upgrade older databases, sync reference data."""
     engine = engine or make_engine(config)
     models.Base.metadata.create_all(engine)
+    add_missing_columns(engine)
     if engine.dialect.name == "sqlite":
         with engine.begin() as conn:
             for stmt in FTS_STATEMENTS:

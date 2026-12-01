@@ -22,6 +22,6 @@ def test_redact_command_cleans_existing_rows(cfg, config_dir, capsys):
         s.add(models.Article(source_id=src.id, url="https://x/1", canonical_url="https://x/1", url_hash="h1",
                              title="Order (PAN: AAACU1234K)", title_hash="t1"))
     assert main(["--config-dir", str(config_dir), "redact"]) == 0
-    assert "1 stored articles" in capsys.readouterr().out
+    assert "from 1 stored articles" in capsys.readouterr().out
     with factory() as s:
         assert "AAACU1234K" not in s.scalars(select(models.Article.title)).one()

@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from worldview.collect.fetcher import (Fetcher, FetchError, FetchResult, RobotsDisallowed,
                                        RobotsUnavailable)
-from worldview.collect.normalise import canonical_url, parse_tz, redact_identifiers, sha256, title_hash
+from worldview.collect.normalise import (canonical_url, link_has_identifier, parse_tz, redact_identifiers,
+                                         sha256, title_hash)
 from worldview.collect.parsers import PARSERS, ParseError, RawItem
 from worldview.config import Config
 from worldview.config import Source as SourceConfig
@@ -122,6 +123,7 @@ def _store_items(s: Session, row: models.Source, src: SourceConfig, items: list[
             published_at_estimated=estimated,
             collected_at=now,
             duplicate_of_id=same_title,
+            link_has_identifier=link_has_identifier(item.url),
         ))
         new += 1
     return new, dup

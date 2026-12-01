@@ -131,19 +131,23 @@ def cmd_latest(cfg, limit: int) -> int:
 
 def cmd_redact(cfg) -> int:
     """Remove PAN / Aadhaar numbers from articles already stored (search index updates too)."""
-    from worldview.collect.normalise import redact_identifiers
+    from worldview.collect.normalise import link_has_identifier, redact_identifiers
     from worldview.db import models
     from worldview.db.session import init_db, make_session_factory, session_scope
 
     factory = make_session_factory(init_db(cfg))
-    changed = 0
+    changed = flagged = 0
     with session_scope(factory) as s:
         for art in s.scalars(select(models.Article)):
             title, summary = redact_identifiers(art.title), redact_identifiers(art.summary)
             if title != art.title or summary != art.summary:
                 art.title, art.summary = title, summary
                 changed += 1
-    print(f"Removed identifiers from {changed} stored articles.")
+            if not art.link_has_identifier and link_has_identifier(art.url):
+                art.link_has_identifier = True
+                flagged += 1
+    print(f"Removed identifiers from {changed} stored articles; "
+          f"flagged {flagged} links that contain identifiers (never published).")
     return 0
 
 

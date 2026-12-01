@@ -211,3 +211,15 @@ def parse_tz(value: str | None) -> timezone:
         raise ValueError(f"time zone must look like +05:30, got '{value}'")
     sign = 1 if m.group(1) == "+" else -1
     return timezone(sign * timedelta(hours=int(m.group(2)), minutes=int(m.group(3))))
+
+
+_PAN_ANYCASE_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{3}[ABCFGHJLPTabcfghjlpt][A-Za-z][0-9]{4}[A-Za-z](?![A-Za-z0-9])")
+
+
+def link_has_identifier(url: str | None) -> bool:
+    """True if a link contains something shaped like a PAN (any letter case).
+
+    Links are kept unchanged (they are the citation), but such articles are
+    flagged so reports and the newsletter never publish the link.
+    """
+    return bool(url and _PAN_ANYCASE_RE.search(url))

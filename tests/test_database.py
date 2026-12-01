@@ -85,3 +85,19 @@ def test_trend_point_unique_per_term_and_day(factory):
     with pytest.raises(IntegrityError):
         with session_scope(factory) as s:
             s.add(models.TrendPoint(term="ransomware", term_type="keyword", day=dt.date(2026, 12, 1), count=4))
+
+
+def test_old_database_is_upgraded_with_new_columns(cfg):
+    import sqlite3
+    from worldview.db.session import add_missing_columns, make_engine
+    engine = init_db(cfg)
+    path = engine.url.database
+    con = sqlite3.connect(path)
+    # Simulate a database created before the column existed.
+    con.execute("ALTER TABLE articles DROP COLUMN link_has_identifier")
+    con.commit()
+    con.close()
+    engine.dispose()
+    added = add_missing_columns(make_engine(cfg))
+    assert added == ["articles.link_has_identifier"]
+    assert add_missing_columns(make_engine(cfg)) == []

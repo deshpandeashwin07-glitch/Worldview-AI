@@ -224,3 +224,13 @@ def test_refresh_dates_updates_in_place_and_keeps_missing(setup):
     assert arts["New item"].published_at_estimated is False
     assert arts["New item"].published_at.strftime("%Y-%m-%d %H:%M") == "2026-12-01 11:10"   # IST -> UTC
     assert arts["Old item"].published_at_estimated is True        # not in feed: unchanged
+
+
+def test_link_with_pan_is_flagged(setup):
+    cfg, factory = setup
+    web = FakeWeb({src_url(cfg, "krebs"): rss(("Order", "https://krebsonsecurity.com/order-aaacu1234k.html"),
+                                              ("Normal", "https://krebsonsecurity.com/normal"))})
+    collect(cfg, factory, only=["krebs"], fetcher=make_fetcher(web), use_lock=False)
+    with factory() as s:
+        flags = {a.title: a.link_has_identifier for a in s.scalars(select(models.Article))}
+    assert flags == {"Order": True, "Normal": False}

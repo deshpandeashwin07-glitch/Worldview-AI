@@ -51,8 +51,10 @@ def parse_feed(body: bytes, base_url: str = "", default_tz: tzinfo = timezone.ut
         if not link or not title:
             continue  # an item without a link or title cannot be cited
         summary = e.get("summary") or e.get("description")
-        raw_date = e.get("published") or e.get("updated") or e.get("pubdate") or e.get("dc_date")
-        published = struct_to_datetime(e.get("published_parsed") or e.get("updated_parsed"))
+        raw_date = (dict.get(e, "published") or dict.get(e, "updated") or dict.get(e, "pubdate")
+                    or dict.get(e, "dc_date"))
+        # dict.get avoids feedparser's deprecated updated->published fallback mapping
+        published = struct_to_datetime(dict.get(e, "published_parsed") or dict.get(e, "updated_parsed"))
         if published is None:
             published = parse_loose_date(raw_date)
         if published is not None and default_tz is not timezone.utc and not has_zone(raw_date):
