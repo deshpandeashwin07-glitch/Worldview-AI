@@ -326,3 +326,31 @@ single-source CLAIM was attributed correctly. Changes:
   them in sources.yaml rebuilds affected briefs
 - Laptop check of af631db: real briefs replaced (247 reports, 0 misattributions, 0 FACTs);
   new-article topic check has 7 eligible topics so far (all right; too few to score)
+
+### Optional local model for same-event grouping (owner approved testing, 2026-12-01)
+
+Code is in place but OFF (`ai.embeddings.enabled: false`). Nothing is downloaded until the owner
+confirms the list below. Strict word rules stay as the fallback; the meaning check only adds
+cross-source joins (same 48 h window, at least one shared headline word, quorum and
+one-per-topic rules unchanged). Same-source pairs never join on meaning.
+
+- `python -m worldview embed [--limit N] [--force]` stores vectors (skips if free memory < `min_free_mb`, 800 MB).
+- `python -m worldview analyse --dry-run --embed-threshold 0.88` previews grouping with vectors.
+- `scripts/eval_embeddings.py --checks checks.json --thresholds ...` compares thresholds with the
+  must-apart / must-together checks on a database copy and lists every new join for hand review.
+
+Download list for the laptop (Windows, Python 3.12), checked 2026-12-01:
+
+| Item | Size | Licence |
+|---|---|---|
+| Model Qdrant/bge-small-en-v1.5-onnx-Q (BAAI bge-small-en-v1.5, quantised) | ~67 MB | MIT |
+| onnxruntime 1.32.0 | 15.9 MB | MIT |
+| numpy 2.5.5 | 12.0 MB | BSD-3-Clause (+ permissive bundled parts) |
+| pillow 13.0.0 | 6.9 MB | MIT-CMU |
+| hf_xet 1.8.0 | 3.7 MB | Apache-2.0 |
+| tokenizers 0.23.3 | 2.7 MB | Apache-2.0 |
+| huggingface_hub 1.33.0 | 0.8 MB | Apache-2.0 |
+| fastembed 0.9.1 and 20 small packages (protobuf, fsspec, filelock, loguru, mmh3, py_rust_stemmers, tqdm, click, requests, urllib3, certifi, charset_normalizer, idna, packaging, flatbuffers, typing_extensions, anyio, h11, httpcore; plus colorama / win32_setctime on Windows) | ~3 MB | Apache-2.0, MIT, BSD, MPL-2.0, PSF-2.0 |
+
+Total about 112 MB (packages ~45 MB, some already installed). All free and open source; no account,
+key or paid service. Model test needs normal apps closed (laptop had only 0.2 GB free with apps open).

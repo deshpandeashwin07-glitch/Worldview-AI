@@ -142,6 +142,7 @@ class Article(Base):
     duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey("articles.id"))
     importance: Mapped[float] = mapped_column(Float, default=0.0)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)  # float32 vector (Phase 4)
+    embedding_model: Mapped[str | None] = mapped_column(String(64))  # model that made the vector
     content_trimmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Link contains a personal identifier (e.g. a PAN in a SEBI order URL): never publish the link.
     link_has_identifier: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")

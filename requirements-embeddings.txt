@@ -1,0 +1,7 @@
+# OPTIONAL: meaning-based grouping with a small free local model (off by default).
+# Install only after the owner approves the download list in PROGRESS.md:
+#   .venv\Scripts\python -m pip install -r requirements-embeddings.txt
+# All free and open source. fastembed (Apache-2.0) runs the model through
+# onnxruntime (MIT) on the CPU. The model itself, BAAI/bge-small-en-v1.5 (MIT),
+# downloads once (~67 MB, from huggingface.co) into data/models on first use of `python -m worldview embed`.
+fastembed==0.9.1

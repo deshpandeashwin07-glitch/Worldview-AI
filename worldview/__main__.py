@@ -11,6 +11,7 @@
     python -m worldview process          tag new articles (categories, countries, rewrites)
     python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
     python -m worldview analyse          group articles into topics and update trend counts
+    python -m worldview embed            optional: store meaning vectors with the small local model
     python -m worldview topics           show the most important current topics
     python -m worldview brief 123        internal brief: each source's own words, attributed
     python -m worldview trends           show what got unusual coverage on the last full day
@@ -174,7 +175,8 @@ def cmd_run_cycle(cfg) -> int:
         with HeavyJobLock(cfg.data_dir / "locks", "run-cycle"):
             c = collect(cfg, factory, use_lock=False)
             p = process_articles(cfg, factory)
-            t = assign_topics(factory, separate_sources=_separate_sources(cfg))
+            emb = _embed_if_enabled(cfg, factory)
+            t = assign_topics(factory, separate_sources=_separate_sources(cfg), **emb)
             compute_trends(factory)
             a = assess_topics(factory, **_feed_keys(cfg))
     except JobLocked as exc:
@@ -190,6 +192,39 @@ def cmd_run_cycle(cfg) -> int:
     return 0
 
 
+def _embed_if_enabled(cfg, factory) -> dict:
+    """When ai.embeddings.enabled: embed new articles and return the topic-matching settings."""
+    from worldview.intel.embed import embed_settings, run_embeddings
+    es = embed_settings(cfg)
+    if not es.enabled:
+        return {}
+    run_embeddings(cfg, factory)          # skips itself (and logs why) if memory is low
+    return {"embed_model": es.model, "embed_threshold": es.threshold}
+
+
+def cmd_embed(cfg, force: bool, limit: int | None) -> int:
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.embed import embed_settings, free_memory_mb, run_embeddings
+    from worldview.utils.lock import HeavyJobLock, JobLocked
+
+    es = embed_settings(cfg)
+    free = free_memory_mb()
+    print(f"Model: {es.model} (enabled in settings: {es.enabled}); free memory: "
+          f"{'unknown' if free is None else f'{free:.0f} MB'}, limit {es.min_free_mb:.0f} MB")
+    factory = make_session_factory(init_db(cfg))
+    try:
+        with HeavyJobLock(cfg.data_dir / "locks", "embed"):
+            r = run_embeddings(cfg, factory, force=force, limit=limit)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    if r.skipped_reason:
+        print(f"Skipped: {r.skipped_reason}")
+        return 1
+    print(f"Embedded {r.embedded} articles.")
+    return 0
+
+
 def _separate_sources(cfg) -> set[str]:
     return {src.key for src in cfg.sources if not src.group_own_items}
 
@@ -200,7 +235,7 @@ def _feed_keys(cfg) -> dict:
             "newsletter_keys": {src.key for src in cfg.sources if src.newsletter_feed}}
 
 
-def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
+def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False, embed_threshold: float | None = None) -> int:
     from worldview.db.session import init_db, make_session_factory
     from worldview.intel.assess import assess_topics
     from worldview.intel.topics import assign_topics
@@ -210,7 +245,14 @@ def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False) -> int:
     factory = make_session_factory(init_db(cfg))
     try:
         with HeavyJobLock(cfg.data_dir / "locks", "analyse"):
-            t = assign_topics(factory, rebuild=rebuild, separate_sources=_separate_sources(cfg), dry_run=dry_run)
+            from worldview.intel.embed import embed_settings
+            es = embed_settings(cfg)
+            emb = {}
+            if embed_threshold is not None or es.enabled:
+                emb = {"embed_model": es.model,
+                       "embed_threshold": es.threshold if embed_threshold is None else embed_threshold}
+            t = assign_topics(factory, rebuild=rebuild, separate_sources=_separate_sources(cfg),
+                              dry_run=dry_run, **emb)
             n = 0 if dry_run else compute_trends(factory)
             a = None if dry_run else assess_topics(factory, **_feed_keys(cfg))
     except JobLocked as exc:
@@ -453,6 +495,10 @@ def main(argv: list[str] | None = None) -> int:
     an = sub.add_parser("analyse", help="group articles into topics and update trends")
     an.add_argument("--rebuild", action="store_true", help="regroup the last 7 days from scratch")
     an.add_argument("--dry-run", action="store_true", help="show what would happen without saving anything")
+    an.add_argument("--embed-threshold", type=float, help="use stored meaning vectors at this similarity (0-1)")
+    em = sub.add_parser("embed", help="optional: store meaning vectors with the small local model")
+    em.add_argument("--force", action="store_true", help="run even if free memory is below the limit")
+    em.add_argument("--limit", type=int, help="embed at most this many articles")
     top = sub.add_parser("topics", help="most important current topics")
     top.add_argument("--limit", type=int, default=15)
     top.add_argument("--category", help="category key, e.g. cybersecurity")
@@ -500,7 +546,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run-cycle":
             return cmd_run_cycle(cfg)
         if args.command == "analyse":
-            return cmd_analyse(cfg, args.rebuild, args.dry_run)
+            return cmd_analyse(cfg, args.rebuild, args.dry_run, args.embed_threshold)
+        if args.command == "embed":
+            return cmd_embed(cfg, args.force, args.limit)
         if args.command == "topics":
             return cmd_topics(cfg, args.limit, args.category, args.all)
         if args.command == "brief":

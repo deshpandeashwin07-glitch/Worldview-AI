@@ -18,8 +18,13 @@ satisfy the same rule for every article, so one loosely related article can
 never pull a different story in.
 
 `strict=False` also accepts a shared name + event word (kept for comparison;
-it failed the must-apart checks). A meaning-based comparison is the planned
-next step.
+it failed the must-apart checks).
+
+Optional meaning check (off by default, see worldview/intel/embed.py): when both
+articles have a vector from the small local model, a pair from different
+sources also matches if the vectors are at least `embed_threshold` similar,
+they share at least one headline word, and they are within 48 hours. Quorum,
+merge and one-per-topic rules still apply.
 
 Shopping round-ups and horoscopes are left out (recorded once per article).
 Regulator boilerplate ("Adjudication Order in the matter of") is ignored.
@@ -39,6 +44,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from worldview.db import models
 from worldview.db.session import session_scope
+from worldview.intel.embed import from_bytes, similarity
 from worldview.intel.text import (LIVE_OR_ROUNDUP_RE, anchor_words, article_terms, build_idf, cosine,
                                   event_words, exclusion_reason, headline_stems, ordinary_words, tfidf)
 from worldview.process.dedupe import is_non_news
@@ -52,6 +58,7 @@ REWORD_MATCH = 0.60              # overlap needed without them ...
 REWORD_SHARED_WORDS = 4          # ... plus this many shared headline words
 SAME_SOURCE_MATCH = 0.80         # same outlet: needs a much closer match (above the 0.60 reword limit)
 QUORUM_SHARE = 0.5               # a newcomer must match at least half of a topic's articles
+EMBED_MIN_SHARED_WORDS = 1        # meaning match still needs one shared headline word
 OPEN_FOR = timedelta(days=3)
 LOOKBACK = timedelta(days=7)
 
@@ -65,6 +72,7 @@ class TopicSummary:
     skipped_shopping: int = 0
     skipped_titles: list = field(default_factory=list)
     emptied: int = 0
+    placements: dict = field(default_factory=dict)   # article id -> topic id (last 7 days)
 
 
 def _utc(dt: datetime | None) -> datetime | None:
@@ -82,14 +90,16 @@ class _Item:
     anchors: set
     when: datetime | None
     source_key: str
+    emb: object = None               # unit vector from embed.from_bytes, or None
 
 
 class Matcher:
     """Decides whether two articles are about the same development."""
 
     def __init__(self, separate_sources: set[str] | None = None, idf: dict | None = None,
-                 default_idf: float = 1.0, strict: bool = True):
+                 default_idf: float = 1.0, strict: bool = True, embed_threshold: float | None = None):
         self.separate = separate_sources or set()
+        self.embed_threshold = embed_threshold
         self.strict = strict
         self.idf = idf or {}
         self.default_idf = default_idf
@@ -105,6 +115,15 @@ class Matcher:
         if same_source and a.source_key in self.separate:
             return 0.0
         shared = a.headline & b.headline
+        word_score = self._word_score(a, b, shared, same_source)
+        if word_score > 0 or same_source or self.embed_threshold is None:
+            return word_score
+        if len(shared) < EMBED_MIN_SHARED_WORDS:
+            return 0.0
+        sim = similarity(a.emb, b.emb)
+        return sim if sim >= self.embed_threshold else 0.0
+
+    def _word_score(self, a: _Item, b: _Item, shared: set, same_source: bool) -> float:
         if len(shared) < MIN_SHARED_HEADLINE_WORDS:
             return 0.0
         overlap = self._weight(shared) / max(min(self._weight(a.headline), self._weight(b.headline)), 1e-9)
@@ -136,11 +155,13 @@ def _source_conflict(it: "_Item", mem: list["_Item"], matcher: "Matcher") -> boo
 
 def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, rebuild: bool = False,
                   separate_sources: set[str] | None = None, dry_run: bool = False,
-                  strict: bool = True) -> TopicSummary:
+                  strict: bool = True, embed_model: str | None = None,
+                  embed_threshold: float | None = None) -> TopicSummary:
     """Place new articles in topics.
 
     rebuild: regroup the last 7 days (old topic rows are kept, marked merged).
     dry_run: do everything in memory and roll back, to compare rules safely.
+    embed_model / embed_threshold: use stored vectors from that model (optional meaning check).
     """
     now = now or datetime.now(timezone.utc)
     summary = TopicSummary()
@@ -160,13 +181,16 @@ def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, r
         ordinary = ordinary_words(window)
         heads = {a.id: headline_stems(a.title) for a in window}
         h_idf, h_default = build_idf([Counter(h) for h in heads.values()])
-        matcher = Matcher(separate_sources, h_idf, h_default, strict=strict)
+        use_emb = embed_model is not None and embed_threshold is not None
+        matcher = Matcher(separate_sources, h_idf, h_default, strict=strict,
+                          embed_threshold=embed_threshold if use_emb else None)
         items = {}
         for a in window:
             ev = event_words(a.title, a.summary, ordinary)
             items[a.id] = _Item(a, tfidf(bags[a.id], idf, default_idf), heads[a.id], ev,
                                 anchor_words(a.title, ordinary) - ev, _utc(a.published_at),
-                                src_keys.get(a.source_id, ""))
+                                src_keys.get(a.source_id, ""),
+                                from_bytes(a.embedding) if use_emb and a.embedding_model == embed_model else None)
 
         members: dict[int, list[_Item]] = {}
         topics: dict[int, models.Topic] = {}
@@ -235,6 +259,7 @@ def assign_topics(factory: sessionmaker[Session], now: datetime | None = None, r
                 t.importance = importance(t.source_count, t.article_count, _utc(t.last_seen), now)
         summary.emptied = _close_empty_topics(s)
 
+        summary.placements = {a.id: a.topic_id for a in window if a.topic_id is not None}
         if dry_run:
             s.rollback()
         else:
