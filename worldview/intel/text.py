@@ -6,13 +6,15 @@ import math
 import re
 from collections import Counter
 
+from worldview.process.countries import ALIASES
 from worldview.process.dedupe import STOPWORDS
 
 # Words too common in news headlines to say anything about a topic or trend.
 GENERIC = set("""report reports reported update updates news today week year years day days first last latest
 first big top key major help helps make makes get gets set sets via amid group company companies firm firms
 people world global launch launches launched use uses using now one two three million billion per cent percent
-time back know like also another other own see sees look looks call calls plan plans move moves""".split())
+time back know like also another other own see sees look looks call calls plan plans move moves
+he she they his her their them we our you your i me my""".split())
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-']+|\d+(?:\.\d+)?%?")
 
@@ -21,7 +23,8 @@ _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-']+|\d+(?:\.\d+)?%?")
 BOILERPLATE_RE = re.compile(
     r"\b(adjudication orders?|settlement orders?|final orders?|interim orders?|release orders?|"
     r"recovery certificates?|notices? of demand|demand notices?|notices? of attachment|completion notices?|"
-    r"in the matters? of|in respect of|press release|order against|orders? under section \d+\w*)\b",
+    r"in the matters? of|in respect of|press release|order against|orders? under section \d+\w*|"
+    r"orders? for compliance|general remittance orders?|appeal no\.?\s*\d+(/\d+)?|filed by)\b",
     re.IGNORECASE)
 
 # Ordinary news-event words. Matched on their stem, whatever the capitalisation,
@@ -30,7 +33,7 @@ EVENT_STEMS = set("""attack cyberattack breach hack hacker leak exploit vulnerab
 ransomware malware phishing outage disrupt steal stole stolen expose fine penalty sanction ban block suspend arrest
 charge sentence convict jail court judge sue lawsuit rule ruling verdict appeal investigation investigate probe raid
 detect warn alert launch release unveil announce acquire acquisition merge merger deal buy sell sold sale ipo listing
-fund funding raise invest stake layoff cut resign quit appoint hire fire elect election vote win won lose loss defeat
+fund funding raise invest stake layoff cut resign quit appoint hire fire elect election vote win won lost defeat
 kill dead die death injure injury strike bomb missile war ceasefire truce protest riot storm flood earthquake
 wildfire crash collapse shut shutdown close closure open reopen border visit meet summit talks agreement treaty pact tariff tax rate
 inflation recession default bankrupt bankruptcy delay postpone pause cancel recall approve reject veto pass bill law
@@ -64,14 +67,34 @@ def strip_boilerplate(text: str | None) -> str:
     return BOILERPLATE_RE.sub(" ", text or "")
 
 
+def _demonyms() -> dict[str, str]:
+    """canadian -> canada, chinese -> china: adjectives that share the country's stem."""
+    out = {}
+    for names in ALIASES.values():
+        canon = names[0].lower()
+        for a in names[1:]:
+            a = a.lower()
+            if " " not in a and a[:4] == canon[:4] and a != canon:
+                out[a] = canon
+    return out
+
+
+DEMONYMS = _demonyms()
+
+
 def words(text: str | None) -> list[str]:
-    """Lower-case content words, stopwords, generic words and legal boilerplate removed."""
+    """Lower-case content words, stopwords, generic words and legal boilerplate removed.
+
+    Possessives are dropped (Estonia's -> estonia), hyphens joined (cyber-attack ->
+    cyberattack) and country adjectives mapped to the country (Canadian -> canada).
+    """
     out = []
     for w in _WORD_RE.findall(strip_boilerplate(text)):
         w = w.lower().replace("\u2019", "'")
         if w.endswith("'s"):
-            w = w[:-2]                       # Estonia's -> estonia
-        w = w.strip("-'")
+            w = w[:-2]
+        w = w.strip("-'").replace("-", "")
+        w = DEMONYMS.get(w, w)
         if len(w) > 1 and w not in STOPWORDS and w not in GENERIC:
             out.append(w)
     return out
@@ -82,15 +105,18 @@ def bigrams(ws: list[str]) -> list[str]:
 
 
 def article_terms(title: str, summary: str | None, summary_chars: int = 400) -> Counter:
-    """Weighted bag of words: headline words count double, plus headline bigrams."""
-    tw = words(title)
+    """Weighted bag of word stems: headline words count double, plus headline word pairs.
+
+    Stems make "suspects"/"suspected" and "cyberattacks"/"cyberattack" match.
+    """
+    tw = [stem(w) for w in words(title)]
     c = Counter()
     for w in tw:
         c[w] += 2.0
     for b in bigrams(tw):
         c[b] += 1.0
     for w in words((summary or "")[:summary_chars]):
-        c[w] += 1.0
+        c[stem(w)] += 1.0
     return c
 
 
@@ -129,22 +155,44 @@ def event_words(title: str, summary: str | None) -> set[str]:
     name stay apart.
     """
     lower_seen = {w.lower() for w in _WORD_RE.findall(f"{title} {summary or ''}") if w[:1].islower()}
-    return {stem(w) for w in words(title) if w in lower_seen or is_event_word(w)}
+    return {stem(w) for w in words(title)
+            if is_event_word(w) or (w in lower_seen and w not in WEAK_WORDS)}
+
+
+# Ordinary words too vague to show two headlines describe the same event.
+WEAK_WORDS = set("""against word words back board government officials official state country party leader leaders
+home public services service users user people news questions question claims claim role amid plan plans team
+need needs life way part case cases issue issues""".split())
 
 
 SHOPPING_RE = re.compile(
-    r"\b(deals?|coupons?|promo codes?|discount codes?|gift guide|gift ideas|buying guide|price drop|"
-    r"on sale|% off|percent off)\b|^\s*(the\s+)?\d+\s+best\b|^\s*(the\s+)?best\b.*\b(to buy|for \d{4}|right now|"
-    r"we'?ve tested|\(\d{4}\))", re.IGNORECASE)
-NEWS_ABOUT_SALES_RE = re.compile(r"\b(spending|shoppers spent|record sales|sales (rose|fell|hit|jump|drop))\b",
+    r"\b(black friday|cyber monday|prime day|boxing day|holiday|christmas|memorial day|labor day|presidents'? day)"
+    r"\b[\w\s,&'-]{0,30}\bdeals?\b"
+    r"|\bbest\b[\w\s,&'-]{0,40}\bdeals?\b|\bdeals? (under|from) [$£€₹]|\bdeals? of the (day|week)\b"
+    r"|\b(coupons?|promo codes?|discount codes?|gift guide|gift ideas|buying guide|stocking stuffers)\b"
+    r"|\bup to \d+% off\b|[$£€₹]\d+ off\b|\b(lowest|all-time low|best) price\b"
+    r"|\b(are|is) on sale\b|\bon sale (for|now|right now)\b"
+    r"|^\s*(the\s+)?\d+\s+best\b|^\s*(the\s+)?best\b.*\b(to buy|for \d{4}|right now|we'?ve tested|\(\d{4}\))",
+    re.IGNORECASE)
+NEWS_ABOUT_SALES_RE = re.compile(r"\b(spending|shoppers spent|record sales|sales (rose|fell|hit|jump|drop)|"
+                                 r"retail(er)? stocks?|retailers?)\b", re.IGNORECASE)
+NOT_INTELLIGENCE_RE = re.compile(r"\b(horoscopes?|astrolog\w*|zodiac|tarot|numerology|lucky (number|colou?r))\b",
                                  re.IGNORECASE)
 
 
 def is_shopping(title: str | None) -> bool:
-    """Deal round-ups and buying guides: useful to readers, but not intelligence."""
+    """Deal round-ups and buying guides: useful to readers, but not intelligence.
+
+    "deal" alone is NOT enough: trade deals, takeovers and share deals are news.
+    """
     t = title or ""
     return bool(SHOPPING_RE.search(t)) and not NEWS_ABOUT_SALES_RE.search(t)
 
 
-LIVE_OR_ROUNDUP_RE = re.compile(r"\blive\b|live updates|as it happened|\bnewsletter\b|\bbriefing\b|"
+def is_not_intelligence(title: str | None) -> bool:
+    """Shopping guides, horoscopes and similar: left out of topics and trends."""
+    return is_shopping(title) or bool(NOT_INTELLIGENCE_RE.search(title or ""))
+
+
+LIVE_OR_ROUNDUP_RE = re.compile(r"^\s*(who|what|why|how|where|when) (is|was|are|were|did|does)\b|\blive\b|live updates|as it happened|\bnewsletter\b|\bbriefing\b|"
                                 r"morning brief|top stories|week in review|\bvideo:", re.IGNORECASE)

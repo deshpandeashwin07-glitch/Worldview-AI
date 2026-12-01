@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from worldview.db import models
 from worldview.db.session import session_scope
-from worldview.intel.text import bigrams, is_shopping, words
+from worldview.intel.text import bigrams, is_not_intelligence, words
 from worldview.process.countries import ALIASES
 
 BASELINE_DAYS = 7
@@ -42,7 +42,8 @@ jan feb mar apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursd
 weekend tonight yesterday tomorrow""".split())
 HEADLINE_VERBS = set("""faces face asks ask says say tells told hits hit gets takes makes calls warns slams urges seeks
 plans gives wants backs eyes vows sees shows finds found reveals reveal amid set sets could""".split())
-AMBIGUOUS = {"un", "us", "it", "ai", "live", "video", "watch", "photos", "opinion"}
+AMBIGUOUS = {"un", "us", "it", "ai", "live", "video", "watch", "photos", "opinion", "you", "your", "against",
+             "open", "history", "cyber", "first", "big", "best", "inside"}
 COUNTRY_WORDS = {a.lower() for names in ALIASES.values() for a in names}
 
 
@@ -64,23 +65,44 @@ class BaselineStatus:
     ready: bool
 
 
-def _active_sources(s: Session, start: datetime) -> dict[date, int]:
-    """Distinct sources successfully collected per UTC day."""
-    out: dict[date, set[int]] = defaultdict(set)
+MIN_HOURS_FOR_FULL_DAY = 12     # collection ran in at least this many different hours of the day
+MIN_SOURCE_SHARE = 0.5          # and reached at least half the usual number of sources
+
+
+def _run_stats(s: Session, start: datetime) -> tuple[dict[date, int], dict[date, int]]:
+    """Per UTC day: distinct sources successfully collected, and distinct hours with a run."""
+    srcs: dict[date, set[int]] = defaultdict(set)
+    hours: dict[date, set[int]] = defaultdict(set)
     for sid, started in s.execute(select(models.CollectionRun.source_id, models.CollectionRun.started_at)
                                   .where(models.CollectionRun.started_at >= start,
                                          models.CollectionRun.status == models.RunStatus.success)):
         if started.tzinfo is None:
             started = started.replace(tzinfo=timezone.utc)
-        out[started.date()].add(sid)
-    return {d: len(v) for d, v in out.items()}
+        srcs[started.date()].add(sid)
+        hours[started.date()].add(started.hour)
+    return {d: len(v) for d, v in srcs.items()}, {d: len(v) for d, v in hours.items()}
+
+
+def _active_sources(s: Session, start: datetime) -> dict[date, int]:
+    return _run_stats(s, start)[0]
+
+
+def full_days(s: Session, day: date) -> list[date]:
+    """Earlier days (within the baseline window) that had regular, hour-by-hour collection."""
+    start = datetime.combine(day - timedelta(days=BASELINE_DAYS), time.min, tzinfo=timezone.utc)
+    srcs, hours = _run_stats(s, start)
+    usual = max(srcs.values(), default=0)
+    out = []
+    for k in range(1, BASELINE_DAYS + 1):
+        d = day - timedelta(days=k)
+        if hours.get(d, 0) >= MIN_HOURS_FOR_FULL_DAY and srcs.get(d, 0) >= MIN_SOURCE_SHARE * usual:
+            out.append(d)
+    return out
 
 
 def baseline_status(s: Session, day: date) -> BaselineStatus:
-    start = datetime.combine(day - timedelta(days=BASELINE_DAYS), time.min, tzinfo=timezone.utc)
-    active = _active_sources(s, start)
-    full = sum(1 for k in range(1, BASELINE_DAYS + 1) if active.get(day - timedelta(days=k)))
-    return BaselineStatus(full, full >= BASELINE_DAYS)
+    n = len(full_days(s, day))
+    return BaselineStatus(n, n >= BASELINE_DAYS)
 
 
 def compute_trends(factory: sessionmaker[Session], days: int = 14, today: date | None = None) -> int:
@@ -105,7 +127,7 @@ def compute_trends(factory: sessionmaker[Session], days: int = 14, today: date |
         active = _active_sources(s, start)
 
     for aid, src, title, published in arts:
-        if published is None or is_shopping(title):
+        if published is None or is_not_intelligence(title):
             continue
         if published.tzinfo is None:
             published = published.replace(tzinfo=timezone.utc)

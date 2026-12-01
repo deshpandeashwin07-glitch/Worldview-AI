@@ -216,3 +216,23 @@ shopping guides and unrelated SEBI orders; trend scores were meaningless without
   deleted
 - `analyse --rebuild` only regroups the last 7 days
 - 152 automated tests
+
+Second laptop review (new sample, 2026-12-01): 22 of 25 groups right (88%, up from 80%); React2Keys,
+Estonia and WP Rocket now whole. But the shopping filter treated any "deal" as shopping and hid 14
+real stories (India-US trade deal, takeovers, share deals), and big stories (Canada cyberattack,
+Nvidia hearing, Anthropic delay) were still split. Fixes:
+- Shopping needs a clear shopping phrase ("Cyber Monday deals", "best ... deals", "deals under $",
+  coupons, "up to 50% off"); "deal" alone is news. Horoscopes are also left out. `analyse` lists
+  what it left out
+- Topic vectors use word stems (suspects/suspected, cyberattacks/cyberattack); hyphens joined
+  (cyber-attack); country adjectives mapped (Canadian -> Canada)
+- "lose/loss" removed from event words (its stem matched "Los Angeles"); vague words (against,
+  board, government ...) no longer count as event words
+- Four or more shared headline words plus an event word allow a lower similarity; very close
+  topics may merge without an event word; rejected merges are logged with their scores
+- SEBI "Order for Compliance" / "General Remittance Order" / appeal numbers ignored
+- Topic category chosen by total keyword evidence (not a tie on article counts)
+- "Who is / What is ..." headlines are not used as topic titles when a news headline exists
+- Trends: more vague words removed; a day only counts towards the baseline when collection ran in
+  at least 12 different hours and reached at least half the usual sources
+- 182 automated tests

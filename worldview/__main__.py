@@ -202,8 +202,12 @@ def cmd_analyse(cfg, rebuild: bool) -> int:
         print(f"Skipped: {exc}")
         return 0
     print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.merged} merged, "
-          f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides left out). "
+          f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides or horoscopes left out). "
           f"Trends: {n} daily counts updated.")
+    for title in t.skipped_titles[:10]:
+        print(f"  left out: {title[:100]}")
+    if len(t.skipped_titles) > 10:
+        print(f"  ... and {len(t.skipped_titles) - 10} more (listed in the log)")
     return 0
 
 
