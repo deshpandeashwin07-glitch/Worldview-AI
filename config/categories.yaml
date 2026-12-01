@@ -1,34 +1,57 @@
 # Intelligence categories. Add a new category by adding a block here.
-# "keywords" seed the rule-based tagger; "description" is used for
-# meaning-based tagging (Phase 3). Subtopics come from the project brief.
+#
+# keywords: words or phrases that suggest the category. Matching is on whole
+#   words and ignores case. Put "=" in front for an exact, case-sensitive match
+#   (e.g. "=AI" matches "AI" but not "ai" inside other words).
+#   A trailing "*" matches word starts (e.g. "ransom*" matches ransomware).
+# min_score: how strong the evidence must be before an article is tagged.
+#   Title matches count double. Default 2 (one title match, or two in the summary).
 
 categories:
   - key: ai
     name: "Artificial Intelligence"
     description: "Generative AI, large language models, AI agents, AI research, startups, product launches, governance and regulation."
     subtopics: [generative-ai, llms, ai-agents, ai-research, ai-startups, ai-product-launches, ai-governance, ai-regulation]
-    keywords: ["artificial intelligence", "generative ai", "large language model", "llm", "ai agent", "machine learning", "chatbot", "foundation model", "ai act", "openai", "anthropic", "deepmind"]
+    keywords: ["=AI", "artificial intelligence", "generative ai", "genai", "large language model*", "llm*", "ai agent*", "agentic",
+               "machine learning", "deep learning", "neural network*", "chatbot*", "foundation model*", "ai act",
+               "ai safety", "ai governance", "ai regulation", "openai", "anthropic", "deepmind", "chatgpt", "gemini", "claude",
+               "copilot", "llama", "mistral ai", "hugging face", "nvidia", "gpu*", "transformer model*", "diffusion model*",
+               "reinforcement learning", "computer vision", "natural language processing", "indiaai"]
 
   - key: cybersecurity
     name: "Cybersecurity"
     description: "Cyberattacks, data breaches, ransomware, zero-day vulnerabilities, security research and security regulation."
     subtopics: [cyberattacks, data-breaches, ransomware, zero-days, security-research, infosec, security-regulation]
-    keywords: ["cyberattack", "data breach", "ransomware", "zero-day", "vulnerability", "cve-", "malware", "phishing", "hackers", "exploit", "cert-in", "cisa"]
+    keywords: ["cyberattack*", "cyber attack*", "cybersecurity", "cyber security", "data breach*", "breach*", "ransom*",
+               "zero-day", "zero day", "vulnerabilit*", "=CVE", "cve-*", "malware", "phishing", "hacker*", "hacked",
+               "exploit*", "botnet*", "ddos", "spyware", "infostealer*", "backdoor*", "threat actor*", "apt group",
+               "cert-in", "cisa", "ncsc", "enisa", "patch tuesday", "security flaw*", "security update*", "leaked data"]
 
   - key: business_finance
     name: "Business & Finance"
     description: "Global companies, mergers and acquisitions, startup funding, venture capital, banking, fintech, stock markets and corporate developments."
     subtopics: [global-companies, m-and-a, startup-funding, venture-capital, banking, fintech, stock-markets, corporate]
-    keywords: ["acquisition", "merger", "funding round", "series a", "series b", "venture capital", "ipo", "stock market", "shares", "earnings", "fintech", "bank", "sebi", "rbi"]
+    keywords: ["acquisition*", "acquire*", "merger*", "takeover", "funding round", "raises $*", "raised $*", "series a", "series b",
+               "series c", "seed round", "venture capital", "=VC", "ipo", "stock market*", "sensex", "nifty", "nasdaq",
+               "dow jones", "s&p 500", "shares", "earnings", "quarterly results", "revenue", "profit", "fintech", "bank*",
+               "=RBI", "=SEBI", "central bank", "interest rate*", "inflation", "repo rate", "valuation", "unicorn",
+               "startup*", "investor*", "bond*", "federal reserve", "ecb"]
 
   - key: technology
     name: "Technology"
     description: "Emerging technologies, scientific innovation, software, hardware launches, cloud computing, robotics and automation."
     subtopics: [emerging-tech, science, software, hardware, cloud, robotics, automation]
-    keywords: ["semiconductor", "chip", "cloud computing", "robotics", "automation", "quantum", "software release", "smartphone", "data center", "5g"]
+    keywords: ["semiconductor*", "chip*", "chipmaker*", "processor*", "cloud computing", "=AWS", "azure", "google cloud",
+               "data cent*", "robot*", "automation", "quantum", "software", "open source", "smartphone*", "iphone",
+               "android", "5g", "6g", "satellite*", "spacex", "electric vehicle*", "battery", "batteries", "wearable*",
+               "laptop*", "operating system", "developer*", "github", "browser", "app store", "scientist*", "researchers"]
 
   - key: data_privacy
     name: "Data Privacy & Regulations"
     description: "India's DPDP Act, GDPR, global privacy laws, government notifications, compliance frameworks and international regulatory developments."
     subtopics: [dpdpa, gdpr, global-privacy, government-notifications, compliance-frameworks, international-regulation]
-    keywords: ["dpdp", "digital personal data protection", "gdpr", "data protection", "privacy", "data protection board", "edpb", "ico", "ccpa", "consent manager", "compliance"]
+    keywords: ["=DPDP", "dpdpa", "digital personal data protection", "=GDPR", "data protection", "privacy", "personal data",
+               "data protection board", "=EDPB", "=ICO", "=CCPA", "=CPRA", "consent manager*", "data fiduciar*",
+               "compliance", "regulator*", "regulation*", "data localisation", "data localization", "surveillance",
+               "consent", "children's data", "biometric*", "noyb", "=FTC", "dsar", "right to be forgotten", "fine*",
+               "penalt*", "ai act", "digital services act", "digital markets act", "meity", "it rules"]

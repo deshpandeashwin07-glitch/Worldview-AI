@@ -8,6 +8,9 @@
     python -m worldview collect --source bbc_world --source krebs
     python -m worldview sources          health of every source
     python -m worldview latest           latest collected articles
+    python -m worldview process          tag new articles (categories, countries, rewrites)
+    python -m worldview run-cycle        collect + process (what the hourly schedule runs)
+    python -m worldview categories       articles per category and country
 """
 
 from __future__ import annotations
@@ -112,20 +115,96 @@ def cmd_sources(cfg) -> int:
     return 0
 
 
-def cmd_latest(cfg, limit: int) -> int:
+def cmd_latest(cfg, limit: int, category: str | None = None, country: str | None = None,
+               include_duplicates: bool = False) -> int:
     from worldview.db import models
     from worldview.db.session import init_db, make_session_factory
 
     factory = make_session_factory(init_db(cfg))
     with factory() as s:
-        rows = s.execute(select(models.Article, models.Source.name)
-                         .join(models.Source).order_by(models.Article.published_at.desc())
-                         .limit(limit)).all()
+        q = select(models.Article, models.Source.name).join(models.Source)
+        if category:
+            q = q.join(models.ArticleCategory).join(models.Category).where(models.Category.key == category)
+        if country:
+            q = q.join(models.ArticleCountry).join(models.Country).where(models.Country.code == country.upper())
+        if not include_duplicates:
+            q = q.where(models.Article.duplicate_of_id.is_(None))
+        rows = s.execute(q.order_by(models.Article.published_at.desc()).limit(limit)).all()
     for art, src in rows:
         when = art.published_at.strftime("%Y-%m-%d %H:%M") if art.published_at else "unknown"
         if art.published_at_estimated:
             when = "~" + when       # "~" marks a date the source did not supply
         print(f"{when} | {src[:22]:<22} | {art.title[:90]}")
+    return 0
+
+
+def cmd_process(cfg, reprocess: bool) -> int:
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.process.pipeline import process_articles
+    from worldview.utils.lock import HeavyJobLock, JobLocked
+
+    factory = make_session_factory(init_db(cfg))
+    try:
+        with HeavyJobLock(cfg.data_dir / "locks", "process"):
+            r = process_articles(cfg, factory, reprocess=reprocess)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    print(f"Processed {r.processed} articles: {r.categorised} categorised, "
+          f"{r.with_country} with a country, {r.rewrites_found} rewritten duplicates linked.")
+    return 0
+
+
+def cmd_run_cycle(cfg) -> int:
+    """One hourly cycle: collect, then process. Holds the heavy-job lock throughout."""
+    from worldview.collect.runner import collect
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.process.pipeline import process_articles
+    from worldview.utils.lock import HeavyJobLock, JobLocked
+
+    factory = make_session_factory(init_db(cfg))
+    try:
+        with HeavyJobLock(cfg.data_dir / "locks", "run-cycle"):
+            c = collect(cfg, factory, use_lock=False)
+            p = process_articles(cfg, factory)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        log.info("Cycle skipped: %s", exc)
+        return 0
+    secs = (c.finished_at - c.started_at).total_seconds()
+    msg = (f"Cycle done: {c.new_articles} new articles from {len(c.outcomes)} sources in {secs:.0f}s "
+           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} rewrites linked.")
+    print(msg)
+    log.info(msg)
+    return 0
+
+
+def cmd_categories(cfg, days: int) -> int:
+    from datetime import datetime, timedelta, timezone
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+
+    factory = make_session_factory(init_db(cfg))
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    with factory() as s:
+        total = s.scalar(select(func.count()).select_from(models.Article)
+                         .where(models.Article.published_at >= since))
+        cats = s.execute(select(models.Category.name, func.count())
+                         .join(models.ArticleCategory).join(models.Article)
+                         .where(models.Article.published_at >= since)
+                         .group_by(models.Category.name).order_by(func.count().desc())).all()
+        none = s.scalar(select(func.count()).select_from(models.Article)
+                        .where(models.Article.published_at >= since, models.Article.primary_category_id.is_(None)))
+        countries = s.execute(select(models.Country.name, func.count())
+                              .join(models.ArticleCountry).join(models.Article)
+                              .where(models.Article.published_at >= since)
+                              .group_by(models.Country.name).order_by(func.count().desc()).limit(12)).all()
+    print(f"Last {days} days: {total} articles\n\nCategory (an article can have several)")
+    for name, n in cats:
+        print(f"  {name:<32} {n:>6}")
+    print(f"  {'(no category)':<32} {none:>6}\n\nTop countries mentioned")
+    for name, n in countries:
+        print(f"  {name:<32} {n:>6}")
     return 0
 
 
@@ -217,6 +296,14 @@ def main(argv: list[str] | None = None) -> int:
     diag.add_argument("source", help="source key, e.g. sebi")
     lat = sub.add_parser("latest", help="show latest collected articles")
     lat.add_argument("--limit", type=int, default=20)
+    lat.add_argument("--category", help="category key, e.g. cybersecurity")
+    lat.add_argument("--country", help="country code, e.g. IN")
+    lat.add_argument("--all", action="store_true", help="include rewritten duplicates")
+    proc = sub.add_parser("process", help="tag new articles with categories and countries")
+    proc.add_argument("--reprocess", action="store_true", help="redo all articles (after editing keywords)")
+    sub.add_parser("run-cycle", help="collect then process (the hourly job)")
+    cat = sub.add_parser("categories", help="article counts per category and country")
+    cat.add_argument("--days", type=int, default=7)
     args = parser.parse_args(argv)
 
     try:
@@ -246,7 +333,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "diagnose":
             return cmd_diagnose(cfg, args.source)
         if args.command == "latest":
-            return cmd_latest(cfg, args.limit)
+            return cmd_latest(cfg, args.limit, args.category, args.country, args.all)
+        if args.command == "process":
+            return cmd_process(cfg, args.reprocess)
+        if args.command == "run-cycle":
+            return cmd_run_cycle(cfg)
+        if args.command == "categories":
+            return cmd_categories(cfg, args.days)
     except Exception as exc:  # last-resort handler: log full detail, show a short message
         log.exception("Command '%s' failed", args.command)
         print(f"Error: {exc} (details in {cfg.data_dir / 'logs' / 'worldview.log'})", file=sys.stderr)

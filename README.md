@@ -11,7 +11,7 @@ It runs entirely on a Windows laptop with free, open-source software. It never u
 service and never calls the Claude, OpenAI or Gemini APIs. AI analysis, when enabled, comes from a
 small model running locally through [Ollama](https://ollama.com).
 
-> Status: **Phase 2 (Data collection) in progress.** See [PROGRESS.md](PROGRESS.md).
+> Status: **Phase 3 (Database and processing) in progress.** See [PROGRESS.md](PROGRESS.md).
 
 ## Requirements
 
@@ -61,7 +61,12 @@ small model running locally through [Ollama](https://ollama.com).
 | `python -m worldview collect` | Collect once from every active source |
 | `python -m worldview collect --source krebs` | Collect from one source (repeat `--source` for more) |
 | `python -m worldview sources` | Health of every source: articles, failures, last status |
-| `python -m worldview latest` | The 20 most recent articles collected (`~` marks a date the source did not give) |
+| `python -m worldview run-cycle` | **The hourly job:** collect, then process |
+| `python -m worldview process` | Tag new articles with categories and countries, link rewritten duplicates |
+| `python -m worldview process --reprocess` | Redo all articles (after editing `categories.yaml`) |
+| `python -m worldview categories` | Articles per category and top countries, last 7 days |
+| `python -m worldview latest` | The 20 most recent stories (`~` marks a date the source did not give) |
+| `python -m worldview latest --category cybersecurity --country IN` | Filter by category and/or country |
 | `python -m worldview diagnose sebi` | Fetch one source and explain robots.txt, parsing and dates (stores nothing) |
 | `python -m worldview refresh-dates sebi rbi_press` | Correct stored dates from the live feed (matches by link, deletes nothing) |
 | `python -m worldview redact` | Remove PAN / Aadhaar numbers from articles already stored |
@@ -84,6 +89,8 @@ worldview-ai/
     benchmark.py       hardware and local AI benchmark
     db/                database schema, full-text search, setup
     collect/           collector: polite fetcher (robots.txt), feed/API parsers, runner
+    process/           category and country tagging, rewritten-duplicate detection
+    publish.py         rules every output must follow (no flagged links, identifiers removed)
     ai/                AI provider switch (none | ollama), local only
     utils/lock.py      one heavy job at a time (protects 8 GB RAM)
   scripts/             Windows setup (later: scheduler setup)

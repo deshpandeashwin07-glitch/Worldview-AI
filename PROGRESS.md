@@ -18,7 +18,7 @@ Plan: "Worldview AI: Architecture and Development Plan" (approved 1 December 202
 | --- | --- | --- |
 | 1. Foundation | Done | 29 tests pass on the laptop; Ollama deferred to Phase 4 |
 | 2. Data collection | Done, pending 24-hour run | 60 verified sources, 2,819 articles collected on the laptop |
-| 3. Database and de-duplication | Not started | Schema already in place |
+| 3. Database and processing | In progress | Tagging, countries, rewrite detection built; laptop test pending |
 | 4. Intelligence engine | Not started | Model choice depends on laptop benchmark |
 | 5. Dashboard and search | Not started | |
 | 6. Automation and email | Not started | |
@@ -122,3 +122,24 @@ Gate to finish Phase 2:
 - [x] All tests pass in the cloud (76)
 - [x] Real collection on the laptop; broken sources disabled, 60 working ones marked verified
 - [ ] 24 hours of hourly collection without errors (runs with Phase 6 scheduling, or manually)
+
+## Phase 3 - Database and processing
+
+Built:
+- Category tagging without AI: whole-word keyword rules from `config/categories.yaml` (title counts
+  double, the source's own categories add a small bonus, per-category threshold). An article can
+  have several categories; the strongest is its primary one
+- Country tagging from country names, demonyms, cities and institutions (case-sensitive, so "us"
+  and "china" the material do not count); the source's own country is not assumed
+- Rewritten-duplicate detection: headlines from different sources within 3 days that share most
+  of their words are linked to the first copy (kept as corroboration, hidden from `latest`)
+- Large feeds can be ranked by relevance before the per-run cap (`rank_by_relevance`), used for
+  arXiv's ~1,700 papers a day
+- `worldview/publish.py`: the single place outputs get links and text; links flagged as
+  containing identifiers are never returned, and identifiers are removed again from text
+- Commands: `process`, `process --reprocess`, `run-cycle` (collect + process), `categories`,
+  `latest --category/--country/--all`
+- Database upgrades itself (new `processed_at` column)
+- 90 automated tests
+
+Next in Phase 3: laptop run, tune keywords on real articles.

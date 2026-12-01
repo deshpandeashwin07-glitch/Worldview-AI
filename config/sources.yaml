@@ -11,6 +11,7 @@
 #   parser       feed (RSS/Atom, default) | cisa_kev   - how to read the response
 #   max_items    most items stored per run (default 200)
 #   timezone     zone for dates the source gives without one, e.g. "+05:30" (default UTC)
+#   rank_by_relevance  true = when over max_items, keep the items most relevant to our categories
 #
 # Phase 1 ships the 10 starter sources for Phase 2. The full candidate list
 # (95 sources) lives in the plan document and is added after testing.
@@ -825,6 +826,7 @@ sources:
     licence: open
     reliability: 0.8
     max_items: 150
+    rank_by_relevance: true    # ~1,700 papers a day: keep the 150 most relevant to our categories
     enabled: true
     verified: true
     notes: "Daily feed of new papers; replaces the API source, which robots.txt forbids."

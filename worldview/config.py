@@ -46,6 +46,7 @@ class Source:
     parser: str = "feed"
     max_items: int = 200        # cap per run (e.g. CISA KEV holds 1,000+ entries)
     timezone: str = "UTC"       # zone of dates the source publishes without one, e.g. "+05:30"
+    rank_by_relevance: bool = False  # keep the most relevant items (not the first) when capping
     notes: str = ""
 
     def allowed_for(self, usage_mode: str) -> bool:
@@ -60,6 +61,7 @@ class Category:
     description: str
     keywords: list[str] = field(default_factory=list)
     subtopics: list[str] = field(default_factory=list)
+    min_score: float = 2.0
 
 
 @dataclass
@@ -138,8 +140,9 @@ def _parse_categories(data: dict[str, Any]) -> list[Category]:
                 key=raw["key"],
                 name=raw["name"],
                 description=raw.get("description", ""),
-                keywords=[k.lower() for k in raw.get("keywords", [])],
+                keywords=[k if k.startswith("=") else k.lower() for k in raw.get("keywords", [])],
                 subtopics=list(raw.get("subtopics", [])),
+                min_score=float(raw.get("min_score", 2.0)),
             )
         except KeyError as exc:
             raise ConfigError(f"categories.yaml: a category is missing {exc}") from exc
@@ -173,6 +176,7 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
                 parser=raw.get("parser") or "feed",
                 max_items=int(raw.get("max_items", 200)),
                 timezone=str(raw.get("timezone") or "UTC"),
+                rank_by_relevance=bool(raw.get("rank_by_relevance", False)),
                 notes=raw.get("notes", ""),
             )
         except KeyError as exc:

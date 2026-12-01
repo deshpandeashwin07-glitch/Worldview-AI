@@ -59,15 +59,26 @@ class CollectionSummary:
         return [o for o in self.outcomes if o.status in ("failed", "blocked")]
 
 
+def _cap_items(items: list[RawItem], src: SourceConfig, tagger=None) -> list[RawItem]:  # noqa: ANN001
+    """Apply the per-run cap. Large feeds (arXiv) keep their most relevant items."""
+    if len(items) <= src.max_items:
+        return items
+    if src.rank_by_relevance and tagger is not None:
+        ranked = sorted(items, key=lambda i: tagger.relevance(i.title, i.summary, src.categories or None),
+                        reverse=True)
+        return ranked[: src.max_items]
+    return items[: src.max_items]
+
+
 def _fetch_and_parse(fetcher: Fetcher, src: SourceConfig, etag: str | None,
-                     last_modified: str | None) -> tuple[FetchResult, list[RawItem]]:
+                     last_modified: str | None, tagger=None) -> tuple[FetchResult, list[RawItem]]:  # noqa: ANN001
     if src.min_seconds_between_requests:
         time.sleep(src.min_seconds_between_requests)   # polite-use rules such as arXiv's
     result = fetcher.fetch(src.url, etag, last_modified)
     if result.not_modified:
         return result, []
     items = PARSERS[src.parser](result.body, result.final_url, parse_tz(src.timezone))
-    return result, items[: src.max_items]
+    return result, _cap_items(items, src, tagger)
 
 
 def _store_items(s: Session, row: models.Source, src: SourceConfig, items: list[RawItem],
@@ -171,9 +182,11 @@ def collect(config: Config, factory: sessionmaker[Session], only: list[str] | No
                 continue
             to_fetch.append((src, etag, lm))
 
+        from worldview.process.tagger import CategoryTagger
+        tagger = CategoryTagger(config.categories)
         log.info("Collection started: %d sources", len(to_fetch))
         with ThreadPoolExecutor(max_workers=max(1, coll["max_parallel_requests"])) as pool:
-            futures = {pool.submit(_fetch_and_parse, fetcher, src, etag, lm): (src, time.perf_counter())
+            futures = {pool.submit(_fetch_and_parse, fetcher, src, etag, lm, tagger): (src, time.perf_counter())
                        for src, etag, lm in to_fetch}
             for fut in as_completed(futures):
                 src, t0 = futures[fut]
