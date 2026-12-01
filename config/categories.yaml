@@ -29,6 +29,7 @@ categories:
                "zero-day", "zero day", "vulnerabilit*", "=CVE", "cve-*", "malware", "phishing", "hacker*", "hacked",
                "exploit*", "botnet*", "ddos", "spyware", "infostealer*", "backdoor*", "threat actor*", "apt group",
                "cert-in", "cisa", "ncsc", "enisa", "patch tuesday", "security flaw*", "security update*", "leaked data"]
+    exclude: ["GDPR breach", "GDPR breaches", "breach of contract", "breach of trust", "breach of privilege"]
 
   - key: business_finance
     name: "Business & Finance"
@@ -39,11 +40,11 @@ categories:
                "dow jones", "s&p 500", "+shares", "share price*", "share buyback*", "shares jump*", "shares rall*",
                "shares fall*", "shares fell", "shares rise*", "shares rose", "shares surge*", "shares slump*", "earnings", "quarterly results", "revenue", "profit", "fintech", "+bank*",
                "+banking", "banking sector", "banking system", "investment bank*", "=RBI", "=SEBI", "central bank", "interest rate*", "inflation", "repo rate", "=MCLR",
-               "lending rate*", "valuation", "unicorn", "startup*", "investor*", "bond*", "federal reserve", "=ECB",
+               "lending rate*", "valuation", "unicorn", "startup*", "+investor*", "foreign investment", "=FDI", "directors resign*", "board resign*", "bond*", "federal reserve", "=ECB",
                "public listing", "stock exchange listing", "backs listing", "approves listing", "listing plans",
                "=GDP", "economy", "economic growth", "trade deal", "tariff*", "stamp duty"]
     exclude: ["West Bank", "bank locker", "river bank", "blood bank", "food bank", "bank holiday",
-              "banking malware", "banking trojan*", "Android banking"]
+              "banking malware", "banking trojan*", "Android banking", "Nasdaq-listed"]
 
   - key: technology
     name: "Technology"
@@ -55,7 +56,7 @@ categories:
                "laptop*", "+operating system", "+developer*", "+github", "browser", "app store", "+scientist*", "+researchers",
                "rocket launch*", "rocket engine*", "heavy-lift rocket*", "reusable rocket*", "aerospace",
                "space launch", "supercomputer*", "=GPU", "+nvidia"]
-    exclude: ["Android malware", "Android TV box", "Android TV boxes"]
+    exclude: ["Android malware", "Android TV box", "Android TV boxes", "Android fraud"]
 
   - key: data_privacy
     name: "Data Privacy & Regulations"
@@ -67,6 +68,6 @@ categories:
                "data privacy", "data protection board", "=EDPB", "=ICO", "=CCPA", "=CPRA", "consent manager*",
                "data fiduciar*", "data principal*", "data localisation", "data localization", "children's data",
                "biometric data", "noyb", "=DSAR", "right to be forgotten", "=AI Act", "=EU AI Act", "=EU AI act", "digital services act",
-               "digital markets act", "data retention", "cookie consent", "privacy policy", "data broker*",
+               "digital markets act", "differential privacy", "differentially private", "data retention", "cookie consent", "privacy policy", "data broker*",
                "+compliance", "+regulator*", "+regulation*", "+consent", "+surveillance", "+fine*", "+fined",
                "+penalt*", "+=FTC", "+meity", "+it rules", "+biometric*", "+data breach*", "+watchdog"]

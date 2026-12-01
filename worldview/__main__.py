@@ -151,7 +151,7 @@ def cmd_process(cfg, reprocess: bool) -> int:
         print(f"Skipped: {exc}")
         return 0
     print(f"Processed {r.processed} articles: {r.categorised} categorised, "
-          f"{r.with_country} with a country, {r.rewrites_found} rewritten duplicates linked.")
+          f"{r.with_country} with a country, {r.rewrites_found} duplicate links set.")
     return 0
 
 
@@ -173,7 +173,7 @@ def cmd_run_cycle(cfg) -> int:
         return 0
     secs = (c.finished_at - c.started_at).total_seconds()
     msg = (f"Cycle done: {c.new_articles} new articles from {len(c.outcomes)} sources in {secs:.0f}s "
-           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} rewrites linked.")
+           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} duplicate links set.")
     print(msg)
     log.info(msg)
     return 0

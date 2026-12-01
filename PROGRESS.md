@@ -167,3 +167,19 @@ India 93%, Business 80%, Technology 70%, Data Privacy 60% (only 10 tagged). Fixe
   reworded headlines must be within 24 hours (identical ones 3 days), previews ("to host",
   "set to meet") are never grouped with the event
 - 129 automated tests
+
+Third laptop review (fresh random samples, 2026-12-01): every category scored at least 85%, and
+the duplicate links checked out (no chains, no same-source links, no original newer than its
+copy, no window violations). Phase 3 meets its target. Small fixes from that review:
+- Data Privacy adds "differential privacy"; Business adds foreign investment, FDI, board or
+  director resignations, and "investor" as a supporting word
+- Cybersecurity no longer counts "GDPR breach" or "breach of contract/trust/privilege"
+- Technology excludes "Android fraud"; Business excludes "Nasdaq-listed"
+- 137 automated tests
+
+Open items carried to Phase 4:
+- Technology leans on AWS announcements (the cap applies per run, so it eases with new collections)
+- Very few Data Privacy stories and none on India's DPDP Act: PIB's robots.txt refuses bots, so
+  permitted DPDP sources (MeitY / Data Protection Board pages) are needed
+- arXiv papers fall back to AI; using each paper's own arXiv category would be more precise
+- Each publisher's terms for commercial newsletter use still need a human check

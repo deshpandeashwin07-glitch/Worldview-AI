@@ -291,3 +291,23 @@ def test_preview_and_weak_matches_not_grouped(cfg):
     assert dup[later_same_src] in (None, meets)       # never linked to its own source's article
     targets = {v for v in dup.values() if v}
     assert all(dup[t] is None for t in targets)       # no chains
+
+
+@pytest.mark.parametrize("title,summary,wrong", [
+    ("Greek regulator fines hospital over GDPR breaches", None, "cybersecurity"),
+    ("Disease outbreaks near gold mines worry health officials", "investors and locals alike", "business_finance"),
+    ("Nasdaq-listed AI firm unveils new guardrails for chatbots", None, "business_finance"),
+    ("New Android fraud toolkit sold on dark web", None, "technology"),
+])
+def test_third_review_false_positives(tagger, title, summary, wrong):
+    assert wrong not in _keys(tagger, title, summary)
+
+
+@pytest.mark.parametrize("title,summary,right", [
+    ("Differentially Private statistics for ECG data", None, "data_privacy"),
+    ("Greek regulator fines hospital over GDPR breaches", None, "data_privacy"),
+    ("Two Meesho directors resign ahead of IPO", None, "business_finance"),
+    ("Foreign investment in Indian property hits record", None, "business_finance"),
+])
+def test_third_review_true_positives(tagger, title, summary, right):
+    assert right in _keys(tagger, title, summary)
