@@ -153,3 +153,17 @@ hand on the newest 12 per category: Cybersecurity 12/12, AI 11/12, Business 10/1
   at it directly (no chains), the 3-day window is checked per pair, explainers / opinion /
   "why ..." pieces are never linked to news, and `--reprocess` rebuilds all links
 - Every mistake from the review is now a regression test
+
+Second laptop review (random samples of 20 per category, 2026-12-01): Cybersecurity 95%, AI 90%,
+India 93%, Business 80%, Technology 70%, Data Privacy 60% (only 10 tagged). Fixes made:
+- More supporting-only words (shares, takeover, banking, Nvidia, operating system) with precise
+  phrases added (share price, shares jump, hostile takeover, data protection authority/law/act ...)
+- "AI Act" matched case-exactly (plain "AI act" is ordinary wording); "rocket" narrowed to rocket
+  launches/engines; banking malware and Android TV box phrases excluded
+- `default_category` for specialist feeds when no keyword matches: arXiv -> AI, SEBI and RBI ->
+  Business & Finance
+- aws_whats_new capped at 15 a run (it was 37% of Technology)
+- Duplicates: every copy is compared directly with its original (no transitive grouping),
+  reworded headlines must be within 24 hours (identical ones 3 days), previews ("to host",
+  "set to meet") are never grouped with the event
+- 129 automated tests

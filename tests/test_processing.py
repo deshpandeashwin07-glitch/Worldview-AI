@@ -224,3 +224,70 @@ def test_reprocess_repairs_wrong_links(cfg):
     process_articles(cfg, factory, reprocess=True)
     with factory() as s:
         assert s.get(models.Article, u2).duplicate_of_id is None
+
+
+# ---- Regression cases from the second laptop review (random sample) -------------------------
+
+@pytest.mark.parametrize("title,summary,wrong", [
+    ("Woman shares old chat's screenshot on WhatsApp, internet reacts", None, "business_finance"),
+    ("Actor shares what helped him lose 20 kg", None, "business_finance"),
+    ("Critical Drupal flaw allows full site takeover", None, "business_finance"),
+    ("New Android malware targets banking apps across Europe", None, "business_finance"),
+    ("Critical WordPress WP Rocket vulnerability exploited days after patching", None, "technology"),
+    ("Hex.pm package manager hacked; developers urged to rotate keys", "operating system packages affected", "technology"),
+    ("Android TV boxes conscripted into botnet", None, "technology"),
+    ("Jensen Huang faces a tightrope walk before Congress amid Nvidia spy scandal", None, "technology"),
+    ("AWS Backup adds data protection for new storage types", None, "data_privacy"),
+    ("Letting AI act without losing control: a study of agent oversight", None, "data_privacy"),
+])
+def test_second_review_false_positives(tagger, title, summary, wrong):
+    assert wrong not in _keys(tagger, title, summary)
+
+
+@pytest.mark.parametrize("title,summary,right", [
+    ("Infosys shares jump 5% after strong quarterly guidance", None, "business_finance"),
+    ("Rival launches hostile takeover bid for chipmaker", None, "business_finance"),
+    ("EU AI Act obligations for general-purpose models take effect", None, "data_privacy"),
+    ("Irish Data Protection Commission fines social network", None, "data_privacy"),
+    ("German startup Isar Aerospace to build heavy-lift rockets", None, "technology"),
+])
+def test_second_review_true_positives(tagger, title, summary, right):
+    assert right in _keys(tagger, title, summary)
+
+
+def test_default_category_only_when_nothing_matches(cfg):
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        sebi, arxiv = _src_ids(s, "sebi", "arxiv_rss")
+        plain = _add(s, sebi, "Clarification regarding market infrastructure institutions").id
+        paper = _add(s, arxiv, "Sparse attention for long-context sequence modelling").id
+        sec_paper = _add(s, arxiv, "Detecting ransomware with system-call traces").id
+    process_articles(cfg, factory)
+    with factory() as s:
+        def primary(aid):
+            cid = s.get(models.Article, aid).primary_category_id
+            return s.get(models.Category, cid).key if cid else None
+        assert primary(plain) == "business_finance"
+        assert primary(paper) == "ai"
+        assert primary(sec_paper) == "cybersecurity"        # keywords win over the default
+
+
+def test_preview_and_weak_matches_not_grouped(cfg):
+    """The 'Xi to host Kim' case: previews stay separate; every copy matches its original directly."""
+    factory = make_session_factory(init_db(cfg))
+    with session_scope(factory) as s:
+        hindu, bbc, dw, f24 = _src_ids(s, "the_hindu_intl", "bbc_world", "dw_all", "france24")
+        preview = _add(s, hindu, "Xi Jinping to host Kim Jong Un in Beijing for state visit", hours_ago=40).id
+        meets = _add(s, bbc, "Kim Jong Un meets Xi Jinping in Beijing on state visit", hours_ago=12).id
+        meets2 = _add(s, dw, "Xi Jinping meets Kim Jong Un in Beijing during state visit", hours_ago=11).id
+        arrives = _add(s, f24, "Kim Jong Un arrives in Beijing by armoured train", hours_ago=13).id
+        later_same_src = _add(s, hindu, "Kim Jong Un meets Xi Jinping in Beijing, state media say", hours_ago=10).id
+    process_articles(cfg, factory)
+    with factory() as s:
+        dup = {i: s.get(models.Article, i).duplicate_of_id for i in (preview, meets, meets2, arrives, later_same_src)}
+    assert dup[preview] is None                       # preview never grouped
+    assert dup[meets] is None and dup[meets2] == meets
+    assert dup[arrives] is None                       # too different from "meets"
+    assert dup[later_same_src] in (None, meets)       # never linked to its own source's article
+    targets = {v for v in dup.values() if v}
+    assert all(dup[t] is None for t in targets)       # no chains

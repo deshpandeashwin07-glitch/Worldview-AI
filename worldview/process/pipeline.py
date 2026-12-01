@@ -37,6 +37,7 @@ class ProcessSummary:
 def process_articles(config: Config, factory: sessionmaker[Session], reprocess: bool = False) -> ProcessSummary:
     tagger = CategoryTagger(config.categories)
     source_cats = {s.key: s.categories for s in config.sources}
+    source_default = {s.key: s.default_category for s in config.sources}
     summary = ProcessSummary()
 
     with session_scope(factory) as s:
@@ -58,7 +59,8 @@ def process_articles(config: Config, factory: sessionmaker[Session], reprocess: 
                 break
             now = datetime.now(timezone.utc)
             for art in batch:
-                _process_one(s, art, tagger, source_cats.get(src_keys.get(art.source_id), []),
+                key = src_keys.get(art.source_id)
+                _process_one(s, art, tagger, source_cats.get(key, []), source_default.get(key),
                              cat_ids, country_ids, summary)
                 art.processed_at = now
                 new_ids.append(art.id)
@@ -72,7 +74,7 @@ def process_articles(config: Config, factory: sessionmaker[Session], reprocess: 
 
 
 def _process_one(s: Session, art: models.Article, tagger: CategoryTagger, hints: list[str],
-                 cat_ids: dict, country_ids: dict, summary: ProcessSummary) -> None:
+                 default_category: str | None, cat_ids: dict, country_ids: dict, summary: ProcessSummary) -> None:
     # Categories
     tags = tagger.tag(art.title, art.summary, hints)
     for t in tags:
@@ -80,6 +82,11 @@ def _process_one(s: Session, art: models.Article, tagger: CategoryTagger, hints:
                                        score=t.score, method="keyword"))
     if tags:
         art.primary_category_id = cat_ids[tags[0].key]
+        summary.categorised += 1
+    elif default_category:
+        s.merge(models.ArticleCategory(article_id=art.id, category_id=cat_ids[default_category],
+                                       score=0.0, method="keyword"))   # "keyword" so --reprocess clears it
+        art.primary_category_id = cat_ids[default_category]
         summary.categorised += 1
 
     # Countries
