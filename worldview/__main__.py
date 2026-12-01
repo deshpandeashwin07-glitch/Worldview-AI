@@ -4,6 +4,10 @@
     python -m worldview check            check config, database and AI setup
     python -m worldview benchmark        hardware report
     python -m worldview benchmark --ollama [--model qwen2.5:3b]   also time the local AI
+    python -m worldview collect          collect from all active sources once
+    python -m worldview collect --source bbc_world --source krebs
+    python -m worldview sources          health of every source
+    python -m worldview latest           latest collected articles
 """
 
 from __future__ import annotations
@@ -72,6 +76,57 @@ def cmd_benchmark(cfg, use_ollama: bool, model: str | None) -> int:
     return 0
 
 
+def cmd_collect(cfg, only: list[str] | None) -> int:
+    from worldview.collect.runner import collect
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.utils.lock import JobLocked
+
+    factory = make_session_factory(init_db(cfg))
+    try:
+        summary = collect(cfg, factory, only=only)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    print(f"{'Source':<24} {'Status':<13} {'Found':>5} {'New':>5} {'Dup':>5}  Note")
+    for o in sorted(summary.outcomes, key=lambda o: o.key):
+        print(f"{o.key:<24} {o.status:<13} {o.found:>5} {o.new:>5} {o.duplicates:>5}  {(o.error or '')[:70]}")
+    secs = (summary.finished_at - summary.started_at).total_seconds()
+    print(f"\n{summary.new_articles} new articles from {len(summary.outcomes)} sources in {secs:.0f}s; "
+          f"{len(summary.failed)} failed or blocked.")
+    return 0
+
+
+def cmd_sources(cfg) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+
+    factory = make_session_factory(init_db(cfg))
+    with factory() as s:
+        counts = dict(s.execute(select(models.Article.source_id, func.count())
+                                .group_by(models.Article.source_id)).all())
+        rows = s.scalars(select(models.Source).order_by(models.Source.key)).all()
+    print(f"{'Source':<24} {'On':<3} {'Licence':<15} {'Articles':>8} {'Fails':>5}  Last status")
+    for r in rows:
+        print(f"{r.key:<24} {'yes' if r.enabled else 'no':<3} {r.licence:<15} {counts.get(r.id, 0):>8} "
+              f"{r.consecutive_failures:>5}  {(r.last_status or 'never fetched')[:60]}")
+    return 0
+
+
+def cmd_latest(cfg, limit: int) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+
+    factory = make_session_factory(init_db(cfg))
+    with factory() as s:
+        rows = s.execute(select(models.Article, models.Source.name)
+                         .join(models.Source).order_by(models.Article.published_at.desc())
+                         .limit(limit)).all()
+    for art, src in rows:
+        when = art.published_at.strftime("%Y-%m-%d %H:%M") if art.published_at else "unknown"
+        print(f"{when} | {src[:22]:<22} | {art.title[:90]}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="worldview", description="Worldview AI")
     parser.add_argument("--config-dir", help="folder with settings.yaml, categories.yaml, sources.yaml")
@@ -81,6 +136,11 @@ def main(argv: list[str] | None = None) -> int:
     bench = sub.add_parser("benchmark", help="hardware report and optional local AI timing")
     bench.add_argument("--ollama", action="store_true", help="also time the local Ollama model")
     bench.add_argument("--model", help="Ollama model to time (default: from settings.yaml)")
+    col = sub.add_parser("collect", help="collect from sources once")
+    col.add_argument("--source", action="append", help="only this source key (repeatable)")
+    sub.add_parser("sources", help="show source health")
+    lat = sub.add_parser("latest", help="show latest collected articles")
+    lat.add_argument("--limit", type=int, default=20)
     args = parser.parse_args(argv)
 
     try:
@@ -99,6 +159,12 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_check(cfg)
         if args.command == "benchmark":
             return cmd_benchmark(cfg, args.ollama, args.model)
+        if args.command == "collect":
+            return cmd_collect(cfg, args.source)
+        if args.command == "sources":
+            return cmd_sources(cfg)
+        if args.command == "latest":
+            return cmd_latest(cfg, args.limit)
     except Exception as exc:  # last-resort handler: log full detail, show a short message
         log.exception("Command '%s' failed", args.command)
         print(f"Error: {exc} (details in {cfg.data_dir / 'logs' / 'worldview.log'})", file=sys.stderr)

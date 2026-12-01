@@ -25,7 +25,7 @@ def test_init_is_idempotent_and_seeds_reference_data(cfg):
     init_db(cfg, engine)  # second run must not fail or duplicate
     with make_session_factory(engine)() as s:
         assert s.scalar(select(func.count()).select_from(models.Category)) == 5
-        assert s.scalar(select(func.count()).select_from(models.Source)) == 11
+        assert s.scalar(select(func.count()).select_from(models.Source)) == len(cfg.sources)
         assert s.scalar(select(func.count()).select_from(models.Country)) > 40
         guardian = s.scalar(select(models.Source).where(models.Source.key == "guardian_api"))
         assert guardian.enabled is False

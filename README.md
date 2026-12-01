@@ -11,7 +11,7 @@ It runs entirely on a Windows laptop with free, open-source software. It never u
 service and never calls the Claude, OpenAI or Gemini APIs. AI analysis, when enabled, comes from a
 small model running locally through [Ollama](https://ollama.com).
 
-> Status: **Phase 1 (Foundation) complete.** See [PROGRESS.md](PROGRESS.md).
+> Status: **Phase 2 (Data collection) in progress.** See [PROGRESS.md](PROGRESS.md).
 
 ## Requirements
 
@@ -58,6 +58,10 @@ small model running locally through [Ollama](https://ollama.com).
 | `python -m worldview check` | Check settings, sources, database and AI setup |
 | `python -m worldview benchmark` | Report CPU, RAM, disk and which AI model sizes fit |
 | `python -m worldview benchmark --ollama` | Also time the local AI model |
+| `python -m worldview collect` | Collect once from every active source |
+| `python -m worldview collect --source krebs` | Collect from one source (repeat `--source` for more) |
+| `python -m worldview sources` | Health of every source: articles, failures, last status |
+| `python -m worldview latest` | The 20 most recent articles collected |
 | `python -m pytest -q` | Run all tests |
 
 Use `.\.venv\Scripts\python.exe` in place of `python` unless the virtual environment is activated
@@ -76,6 +80,7 @@ worldview-ai/
     logging_setup.py   rotating log file in data/logs
     benchmark.py       hardware and local AI benchmark
     db/                database schema, full-text search, setup
+    collect/           collector: polite fetcher (robots.txt), feed/API parsers, runner
     ai/                AI provider switch (none | ollama), local only
     utils/lock.py      one heavy job at a time (protects 8 GB RAM)
   scripts/             Windows setup (later: scheduler setup)

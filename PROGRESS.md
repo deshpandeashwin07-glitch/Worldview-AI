@@ -16,8 +16,8 @@ Plan: "Worldview AI: Architecture and Development Plan" (approved 1 December 202
 
 | Phase | Status | Notes |
 | --- | --- | --- |
-| 1. Foundation | Code complete, tested in cloud; laptop check pending | See below |
-| 2. Data collection | Not started | Starter 10 sources are in config/sources.yaml, unverified |
+| 1. Foundation | Done | 29 tests pass on the laptop; Ollama deferred to Phase 4 |
+| 2. Data collection | In progress | Collector built; 71 candidate sources awaiting a real run on the laptop |
 | 3. Database and de-duplication | Not started | Schema already in place |
 | 4. Intelligence engine | Not started | Model choice depends on laptop benchmark |
 | 5. Dashboard and search | Not started | |
@@ -46,10 +46,40 @@ Tested:
 - Not yet tested on the Windows laptop (needs Python, Git and Ollama installed).
 
 Gate to finish Phase 1:
-- [ ] Setup script runs cleanly on the laptop
-- [ ] `python -m worldview benchmark` saved for the laptop
-- [ ] `python -m worldview benchmark --ollama` with qwen2.5:3b saved for the laptop
+- [x] Setup script runs cleanly on the laptop (2026-12-01, Python 3.12.10, 29 tests pass)
+- [x] `python -m worldview benchmark` saved for the laptop: 7.3 GB RAM total, only 0.7 GB free
+      with normal apps open; 6 cores / 12 threads; 260 GB free disk
+- [ ] Ollama benchmark: deferred to Phase 4 (try 1.5B and 3B with other apps closed)
+
+Laptop notes: project lives at C:\Users\Ashwin\Projects\worldview-ai (outside OneDrive, which
+can corrupt SQLite). Use `py -3.12` or `.venv\Scripts\python.exe`; plain `python` opens the
+Microsoft Store stub on this laptop.
 
 Known limitations:
 - Network access to news sites could not be tested from the cloud environment (blocked by its
   network policy). Feed testing happens on the laptop in Phase 2.
+
+## Phase 2 - Data collection
+
+Built:
+- Polite fetcher: robots.txt checked before every request (missing = allowed, 401/403/5xx or
+  unreachable = not allowed), clear User-Agent, conditional requests (ETag / Last-Modified),
+  retries with backoff for network errors, 429 and 5xx, 15 MB size cap, no cookies or logins
+- Parsers: RSS / Atom (including arXiv) and the CISA Known Exploited Vulnerabilities JSON
+- Runner: parallel downloads (6 at a time), one database transaction per source, one bad source
+  never stops the run, heavy-job lock, sources failing 5 times in a row are retried every 6 hours
+- Storage: original URL, cleaned URL, source, original publication date (marked "estimated" if
+  the feed gives none), snippet only (no summary at all for headlines-only sources)
+- Duplicate protection: same cleaned URL is never stored twice; the same headline from another
+  source within 3 days is stored but linked to the first copy (it counts as corroboration)
+- Source health per run (collection_runs table) and per source (last status, failures)
+- Commands: `collect`, `sources`, `latest`
+- 71 candidate sources in config/sources.yaml (10 starter + 61 expansion), all `verified: false`
+- 48 automated tests
+
+Deferred: full article text extraction (trafilatura) moves to Phase 4, where the analysis needs it.
+
+Gate to finish Phase 2:
+- [x] All tests pass in the cloud (48)
+- [ ] Real collection on the laptop; broken sources disabled, working ones marked verified
+- [ ] 24 hours of hourly collection without errors (runs with Phase 6 scheduling, or manually)

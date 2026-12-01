@@ -23,6 +23,7 @@ VALID_SOURCE_TYPES = {"rss", "api", "page"}
 VALID_LICENCES = {"open", "headlines_only", "non_commercial"}
 VALID_USAGE_MODES = {"commercial", "non_commercial"}
 VALID_AI_PROVIDERS = {"none", "ollama"}
+VALID_PARSERS = {"feed", "cisa_kev"}   # must match worldview.collect.parsers.PARSERS
 
 
 class ConfigError(ValueError):
@@ -42,6 +43,8 @@ class Source:
     enabled: bool = True
     verified: bool = False
     min_seconds_between_requests: float = 0.0
+    parser: str = "feed"
+    max_items: int = 200        # cap per run (e.g. CISA KEV holds 1,000+ entries)
     notes: str = ""
 
     def allowed_for(self, usage_mode: str) -> bool:
@@ -166,6 +169,8 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
                 enabled=bool(raw.get("enabled", True)),
                 verified=bool(raw.get("verified", False)),
                 min_seconds_between_requests=float(raw.get("min_seconds_between_requests", 0)),
+                parser=raw.get("parser") or "feed",
+                max_items=int(raw.get("max_items", 200)),
                 notes=raw.get("notes", ""),
             )
         except KeyError as exc:
@@ -179,6 +184,10 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
             raise ConfigError(f"{where}: licence must be one of {sorted(VALID_LICENCES)}")
         if not src.url.startswith(("http://", "https://")):
             raise ConfigError(f"{where}: url must start with http:// or https://")
+        if src.parser not in VALID_PARSERS:
+            raise ConfigError(f"{where}: parser must be one of {sorted(VALID_PARSERS)}")
+        if src.max_items < 1:
+            raise ConfigError(f"{where}: max_items must be at least 1")
         if not 0.0 <= src.reliability <= 1.0:
             raise ConfigError(f"{where}: reliability must be between 0 and 1")
         unknown = set(src.categories) - category_keys

@@ -8,6 +8,8 @@
 #                non_commercial -> free terms forbid commercial use (refused in commercial mode)
 #   reliability  0.0 - 1.0 weight used in importance scoring (editable)
 #   verified     set to true only after Phase 2 testing on the real network
+#   parser       feed (RSS/Atom, default) | cisa_kev   - how to read the response
+#   max_items    most items stored per run (default 200)
 #
 # Phase 1 ships the 10 starter sources for Phase 2. The full candidate list
 # (95 sources) lives in the plan document and is added after testing.
@@ -83,6 +85,8 @@ sources:
     name: "CISA Known Exploited Vulnerabilities"
     type: api
     url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    parser: cisa_kev
+    max_items: 50
     categories: [cybersecurity]
     country: US
     licence: open
@@ -121,6 +125,679 @@ sources:
     country: EU
     licence: open
     reliability: 1.0
+    enabled: true
+    verified: false
+
+  # ---- Phase 2 expansion: candidates, enabled for testing; verified after a real run ----
+
+  - key: bbc_business
+    name: "BBC News - Business"
+    type: rss
+    url: "https://feeds.bbci.co.uk/news/business/rss.xml"
+    categories: [business_finance]
+    country: GB
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: aljazeera
+    name: "Al Jazeera - All News"
+    type: rss
+    url: "https://www.aljazeera.com/xml/rss/all.xml"
+    categories: []
+    country: QA
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: dw_all
+    name: "Deutsche Welle - All"
+    type: rss
+    url: "https://rss.dw.com/rdf/rss-en-all"
+    categories: []
+    country: DE
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: france24
+    name: "France 24 - English"
+    type: rss
+    url: "https://www.france24.com/en/rss"
+    categories: []
+    country: FR
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: npr_news
+    name: "NPR News"
+    type: rss
+    url: "https://feeds.npr.org/1001/rss.xml"
+    categories: []
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: un_news
+    name: "UN News"
+    type: rss
+    url: "https://news.un.org/feed/subscribe/en/news/all/rss.xml"
+    categories: []
+    country: null
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: the_hindu_intl
+    name: "The Hindu - International"
+    type: rss
+    url: "https://www.thehindu.com/news/international/feeder/default.rss"
+    categories: []
+    country: IN
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: the_hindu_national
+    name: "The Hindu - National"
+    type: rss
+    url: "https://www.thehindu.com/news/national/feeder/default.rss"
+    categories: []
+    country: IN
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: indian_express
+    name: "The Indian Express"
+    type: rss
+    url: "https://indianexpress.com/feed/"
+    categories: []
+    country: IN
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: times_of_india
+    name: "Times of India - Top Stories"
+    type: rss
+    url: "https://timesofindia.indiatimes.com/rssfeedstopstories.cms"
+    categories: []
+    country: IN
+    licence: open
+    reliability: 0.7
+    enabled: true
+    verified: false
+
+  - key: ndtv_top
+    name: "NDTV - Top Stories"
+    type: rss
+    url: "https://feeds.feedburner.com/ndtvnews-top-stories"
+    categories: []
+    country: IN
+    licence: open
+    reliability: 0.75
+    enabled: true
+    verified: false
+
+  - key: cnbc_finance
+    name: "CNBC - Finance"
+    type: rss
+    url: "https://www.cnbc.com/id/10000664/device/rss/rss.html"
+    categories: [business_finance]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: cnbc_tech
+    name: "CNBC - Technology"
+    type: rss
+    url: "https://www.cnbc.com/id/19854910/device/rss/rss.html"
+    categories: [technology, business_finance]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: marketwatch
+    name: "MarketWatch - Top Stories"
+    type: rss
+    url: "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+    categories: [business_finance]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: economic_times
+    name: "The Economic Times - Top Stories"
+    type: rss
+    url: "https://economictimes.indiatimes.com/rssfeedstopstories.cms"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: livemint
+    name: "Mint - News"
+    type: rss
+    url: "https://www.livemint.com/rss/news"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: business_standard
+    name: "Business Standard - Latest"
+    type: rss
+    url: "https://www.business-standard.com/rss/latest.rss"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: moneycontrol
+    name: "Moneycontrol - Latest"
+    type: rss
+    url: "https://www.moneycontrol.com/rss/latestnews.xml"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 0.75
+    enabled: true
+    verified: false
+
+  - key: inc42
+    name: "Inc42"
+    type: rss
+    url: "https://inc42.com/feed/"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 0.75
+    enabled: true
+    verified: false
+
+  - key: yourstory
+    name: "YourStory"
+    type: rss
+    url: "https://yourstory.com/feed"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 0.7
+    enabled: true
+    verified: false
+
+  - key: crunchbase_news
+    name: "Crunchbase News"
+    type: rss
+    url: "https://news.crunchbase.com/feed/"
+    categories: [business_finance]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: fortune
+    name: "Fortune"
+    type: rss
+    url: "https://fortune.com/feed/"
+    categories: [business_finance]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: ft_home
+    name: "Financial Times (headlines only)"
+    type: rss
+    url: "https://www.ft.com/rss/home"
+    categories: [business_finance]
+    country: GB
+    licence: headlines_only
+    reliability: 0.95
+    enabled: true
+    verified: false
+
+  - key: wsj_world
+    name: "Wall Street Journal - World (headlines only)"
+    type: rss
+    url: "https://feeds.content.dowjones.io/public/rss/RSSWorldNews"
+    categories: [business_finance]
+    country: US
+    licence: headlines_only
+    reliability: 0.95
+    enabled: true
+    verified: false
+
+  - key: economist_finance
+    name: "The Economist - Finance (headlines only)"
+    type: rss
+    url: "https://www.economist.com/finance-and-economics/rss.xml"
+    categories: [business_finance]
+    country: GB
+    licence: headlines_only
+    reliability: 0.95
+    enabled: true
+    verified: false
+
+  - key: techcrunch_ai
+    name: "TechCrunch - AI"
+    type: rss
+    url: "https://techcrunch.com/category/artificial-intelligence/feed/"
+    categories: [ai]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: venturebeat
+    name: "VentureBeat"
+    type: rss
+    url: "https://venturebeat.com/feed/"
+    categories: [ai, technology]
+    country: US
+    licence: open
+    reliability: 0.75
+    enabled: true
+    verified: false
+
+  - key: google_ai_blog
+    name: "Google - AI blog"
+    type: rss
+    url: "https://blog.google/technology/ai/rss/"
+    categories: [ai]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: deepmind_blog
+    name: "Google DeepMind - Blog"
+    type: rss
+    url: "https://deepmind.google/blog/rss.xml"
+    categories: [ai]
+    country: GB
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: openai_news
+    name: "OpenAI - News"
+    type: rss
+    url: "https://openai.com/news/rss.xml"
+    categories: [ai]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: huggingface_blog
+    name: "Hugging Face - Blog"
+    type: rss
+    url: "https://huggingface.co/blog/feed.xml"
+    categories: [ai]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: microsoft_research
+    name: "Microsoft Research - Blog"
+    type: rss
+    url: "https://www.microsoft.com/en-us/research/feed/"
+    categories: [ai, technology]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: cisa_advisories
+    name: "CISA - Cybersecurity Advisories"
+    type: rss
+    url: "https://www.cisa.gov/cybersecurity-advisories/all.xml"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: ncsc_uk
+    name: "UK NCSC - All"
+    type: rss
+    url: "https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml"
+    categories: [cybersecurity]
+    country: GB
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: thehackernews
+    name: "The Hacker News"
+    type: rss
+    url: "https://feeds.feedburner.com/TheHackersNews"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.75
+    enabled: true
+    verified: false
+
+  - key: darkreading
+    name: "Dark Reading"
+    type: rss
+    url: "https://www.darkreading.com/rss.xml"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: securityweek
+    name: "SecurityWeek"
+    type: rss
+    url: "https://www.securityweek.com/feed/"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: the_record
+    name: "The Record (Recorded Future News)"
+    type: rss
+    url: "https://therecord.media/feed"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: schneier
+    name: "Schneier on Security"
+    type: rss
+    url: "https://www.schneier.com/feed/atom/"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: msrc_blog
+    name: "Microsoft Security Response Center"
+    type: rss
+    url: "https://msrc.microsoft.com/blog/feed"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: project_zero
+    name: "Google Project Zero"
+    type: rss
+    url: "https://googleprojectzero.blogspot.com/feeds/posts/default"
+    categories: [cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: ars_technica
+    name: "Ars Technica"
+    type: rss
+    url: "https://feeds.arstechnica.com/arstechnica/index"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: the_verge
+    name: "The Verge"
+    type: rss
+    url: "https://www.theverge.com/rss/index.xml"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: wired
+    name: "Wired"
+    type: rss
+    url: "https://www.wired.com/feed/rss"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: engadget
+    name: "Engadget"
+    type: rss
+    url: "https://www.engadget.com/rss.xml"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.75
+    enabled: true
+    verified: false
+
+  - key: the_register
+    name: "The Register"
+    type: rss
+    url: "https://www.theregister.com/headlines.atom"
+    categories: [technology]
+    country: GB
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: ieee_spectrum
+    name: "IEEE Spectrum"
+    type: rss
+    url: "https://spectrum.ieee.org/feeds/feed.rss"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.9
+    enabled: true
+    verified: false
+
+  - key: rest_of_world
+    name: "Rest of World"
+    type: rss
+    url: "https://restofworld.org/feed/latest/"
+    categories: [technology]
+    country: null
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: github_blog
+    name: "GitHub Blog"
+    type: rss
+    url: "https://github.blog/feed/"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: aws_whats_new
+    name: "AWS - What's New"
+    type: rss
+    url: "https://aws.amazon.com/about-aws/whats-new/recent/feed/"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.85
+    enabled: true
+    verified: false
+
+  - key: sciencedaily
+    name: "ScienceDaily - All"
+    type: rss
+    url: "https://www.sciencedaily.com/rss/all.xml"
+    categories: [technology]
+    country: US
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: phys_org
+    name: "Phys.org"
+    type: rss
+    url: "https://phys.org/rss-feed/"
+    categories: [technology]
+    country: null
+    licence: open
+    reliability: 0.8
+    enabled: true
+    verified: false
+
+  - key: nature_news
+    name: "Nature"
+    type: rss
+    url: "https://www.nature.com/nature.rss"
+    categories: [technology]
+    country: GB
+    licence: open
+    reliability: 0.95
+    enabled: true
+    verified: false
+
+  - key: nist_news
+    name: "NIST - News"
+    type: rss
+    url: "https://www.nist.gov/news-events/news/rss.xml"
+    categories: [technology, cybersecurity]
+    country: US
+    licence: open
+    reliability: 0.95
+    enabled: true
+    verified: false
+
+  - key: pib_india
+    name: "Press Information Bureau (India)"
+    type: rss
+    url: "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"
+    categories: [data_privacy]
+    country: IN
+    licence: open
+    reliability: 0.95
+    enabled: true
+    verified: false
+
+  - key: rbi_press
+    name: "Reserve Bank of India - Press Releases"
+    type: rss
+    url: "https://www.rbi.org.in/pressreleases_rss.xml"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: sebi
+    name: "SEBI - Updates"
+    type: rss
+    url: "https://www.sebi.gov.in/sebirss.xml"
+    categories: [business_finance]
+    country: IN
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: federal_reserve
+    name: "US Federal Reserve - Press Releases"
+    type: rss
+    url: "https://www.federalreserve.gov/feeds/press_all.xml"
+    categories: [business_finance]
+    country: US
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: ecb_press
+    name: "European Central Bank - Press"
+    type: rss
+    url: "https://www.ecb.europa.eu/rss/press.html"
+    categories: [business_finance]
+    country: EU
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: ftc_press
+    name: "US FTC - Press Releases"
+    type: rss
+    url: "https://www.ftc.gov/feeds/press-release.xml"
+    categories: [data_privacy]
+    country: US
+    licence: open
+    reliability: 1.0
+    enabled: true
+    verified: false
+
+  - key: noyb
+    name: "noyb - European Center for Digital Rights"
+    type: rss
+    url: "https://noyb.eu/en/rss"
+    categories: [data_privacy]
+    country: EU
+    licence: open
+    reliability: 0.85
     enabled: true
     verified: false
 
