@@ -354,3 +354,23 @@ Download list for the laptop (Windows, Python 3.12), checked 2026-12-01:
 
 Total about 112 MB (packages ~45 MB, some already installed). All free and open source; no account,
 key or paid service. Model test needs normal apps closed (laptop had only 0.2 GB free with apps open).
+
+#### Laptop test result (2026-12-02, database copy, 1,678 articles from the last 7 days)
+
+Owner approved the download in writing. pip installed exactly the listed 20 packages; model revision
+aa8f8b060edb (67 MB). Embedding took 83 s, peak 519 MB, free memory never below 1,238 MB.
+Tests on laptop: 203 passed, 4 xfailed. Real database unchanged; model still OFF in settings.
+
+| Rules | Must-apart pairs joined (of 305) | Must-together pairs joined (of 260) | New cross-source pairs |
+|---|---|---|---|
+| Strict only | 0 | 110 | - |
+| meaning 0.82 | 7 (fail) | 193 | 207 |
+| meaning 0.85 | 5 (fail) | 170 | 124 |
+| **meaning 0.88** | **0** | **146** | **64** (63 right, 1 borderline, 0 wrong by hand review) |
+| meaning 0.90 | 0 | 126 | 39 |
+| meaning 0.92 | 0 | 114 | 16 |
+
+Failures below 0.88 were separate Nvidia stories (board changes vs compliance chief vs Huang hearing)
+and two Cyber Monday headphone deals the shopping filter missed. 0.88 was chosen on the same reviewed
+stories, so before switching it on: review a fresh sample of newly collected articles (whole topics,
+not just pairs), and keep the must-apart checks automatic.
