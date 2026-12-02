@@ -19,6 +19,11 @@ collection:
   user_agent: "WorldviewAI/0.1 (research aggregator; respects robots.txt)"
   respect_robots_txt: true    # never set to false
   full_text_retention_days: 90  # full article text trimmed after this; metadata kept
+  # Collection while the laptop is off: a free GitHub Actions job collects every 2 hours and
+  # keeps the last 4 days in the `collected` branch; run-cycle imports it (owner approved 2026-12-02).
+  remote_inbox:
+    enabled: true
+    branch: "collected"
 
 database:
   # SQLite file inside data_dir. A full SQLAlchemy URL may be set instead,

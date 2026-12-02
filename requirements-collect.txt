@@ -1,0 +1,7 @@
+# Minimal packages for the GitHub collection job (no dashboard, no model). All free and open source.
+SQLAlchemy>=2.0,<3.0
+PyYAML>=6.0,<7.0
+python-dotenv>=1.0,<2.0
+httpx>=0.27,<1.0
+psutil>=5.9,<8.0
+feedparser>=6.0,<7.0

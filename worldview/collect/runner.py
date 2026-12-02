@@ -101,7 +101,7 @@ def _store_items(s: Session, row: models.Source, src: SourceConfig, items: list[
             continue
         seen_in_batch.add(uhash)
 
-        published, estimated = item.published_at, False
+        published, estimated = item.published_at, bool(getattr(item, "estimated", False))
         if published is None:
             published, estimated = now, True            # keep the item, mark the date as ours
         elif published > now + timedelta(days=1):

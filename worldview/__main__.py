@@ -12,6 +12,8 @@
     python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
     python -m worldview analyse          group articles into topics and update trend counts
     python -m worldview dashboard        open the dashboard in the browser (this computer only)
+    python -m worldview import-remote    add articles GitHub collected while the laptop was off
+    python -m worldview remote-export --inbox FILE   (GitHub job) collect and update the inbox file
     python -m worldview embed            optional: store meaning vectors with the small local model
     python -m worldview topics           show the most important current topics
     python -m worldview brief 123        internal brief: each source's own words, attributed
@@ -175,6 +177,7 @@ def cmd_run_cycle(cfg) -> int:
     try:
         with HeavyJobLock(cfg.data_dir / "locks", "run-cycle"):
             c = collect(cfg, factory, use_lock=False)
+            r = _import_remote_if_enabled(cfg, factory)
             p = process_articles(cfg, factory)
             emb = _embed_if_enabled(cfg, factory)
             t = assign_topics(factory, separate_sources=_separate_sources(cfg), **emb)
@@ -186,10 +189,56 @@ def cmd_run_cycle(cfg) -> int:
         return 0
     secs = (c.finished_at - c.started_at).total_seconds()
     msg = (f"Cycle done: {c.new_articles} new articles from {len(c.outcomes)} sources in {secs:.0f}s "
-           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} duplicate links set; "
+           f"({len(c.failed)} failed or blocked); {r} from the GitHub collector; processed {p.processed}, {p.rewrites_found} duplicate links set; "
            f"{t.assigned} articles placed in topics ({t.new_topics} new); {a.built} briefs built or updated.")
     print(msg)
     log.info(msg)
+    return 0
+
+
+def _import_remote_if_enabled(cfg, factory) -> str:
+    from worldview.collect.inbox import import_remote, remote_settings
+    if not remote_settings(cfg)[0]:
+        return "0"
+    r = import_remote(cfg, factory)
+    return "unavailable" if r.error else str(r.new)
+
+
+def cmd_import_remote(cfg) -> int:
+    from worldview.collect.inbox import import_remote
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.utils.lock import HeavyJobLock, JobLocked
+    factory = make_session_factory(init_db(cfg))
+    try:
+        with HeavyJobLock(cfg.data_dir / "locks", "import-remote"):
+            r = import_remote(cfg, factory)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    if r.error:
+        print(f"Could not import: {r.error}")
+        return 1
+    print(f"GitHub collector: {r.in_file} items in the inbox, {r.new} new articles stored "
+          f"({r.skipped_sources} sources skipped because they are switched off here). Run analyse to group them.")
+    return 0
+
+
+def cmd_remote_export(cfg, inbox: str, keep_hours: int) -> int:
+    """For the GitHub job: collect into this run's database and merge into the inbox file."""
+    from datetime import datetime, timezone
+    from pathlib import Path
+    from worldview.collect.inbox import export_items, merge_inbox, read_inbox, write_inbox
+    from worldview.collect.runner import collect
+    from worldview.db.session import init_db, make_session_factory
+    factory = make_session_factory(init_db(cfg))
+    c = collect(cfg, factory)
+    path = Path(inbox)
+    old = read_inbox(path.read_bytes()) if path.exists() else []
+    merged = merge_inbox(old, export_items(factory), datetime.now(timezone.utc), keep_hours)
+    path.write_bytes(write_inbox(merged))
+    print(f"Collected {c.new_articles} items from {len(c.outcomes)} sources ({len(c.failed)} failed or blocked: "
+          f"{', '.join(o.key for o in c.failed) or 'none'}). Inbox now holds {len(merged)} items "
+          f"(was {len(old)}).")
     return 0
 
 
@@ -519,6 +568,10 @@ def main(argv: list[str] | None = None) -> int:
     an.add_argument("--rebuild", action="store_true", help="regroup the last 7 days from scratch")
     an.add_argument("--dry-run", action="store_true", help="show what would happen without saving anything")
     an.add_argument("--embed-threshold", type=float, help="use stored meaning vectors at this similarity (0-1)")
+    sub.add_parser("import-remote", help="add articles the GitHub collector gathered while the laptop was off")
+    rex = sub.add_parser("remote-export", help="(GitHub job) collect and merge into the inbox file")
+    rex.add_argument("--inbox", required=True)
+    rex.add_argument("--keep-hours", type=int, default=96)
     dash = sub.add_parser("dashboard", help="open the dashboard in the browser (this computer only)")
     dash.add_argument("--port", type=int, default=8501)
     em = sub.add_parser("embed", help="optional: store meaning vectors with the small local model")
@@ -572,6 +625,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_run_cycle(cfg)
         if args.command == "analyse":
             return cmd_analyse(cfg, args.rebuild, args.dry_run, args.embed_threshold)
+        if args.command == "import-remote":
+            return cmd_import_remote(cfg)
+        if args.command == "remote-export":
+            return cmd_remote_export(cfg, args.inbox, args.keep_hours)
         if args.command == "dashboard":
             return cmd_dashboard(cfg, args.port)
         if args.command == "embed":
