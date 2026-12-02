@@ -36,6 +36,14 @@ ai:
     timeout_seconds: 300
     max_output_tokens: 600
     temperature: 0.2
+  # Optional meaning check for grouping the same event (free, local, CPU only).
+  # OFF until the laptop test passes. Needs: pip install -r requirements-embeddings.txt
+  embeddings:
+    enabled: false
+    model: "BAAI/bge-small-en-v1.5"   # MIT licence, ~67 MB, downloaded once to data/models
+    threshold: 0.88                   # similarity needed (0-1); set from the laptop test
+    min_free_mb: 800                  # skip the step if less free memory than this
+    threads: 2                        # CPU threads for the model (keeps the laptop usable)
 
 resources:
   # Only one heavy job (collection, AI batch, report) runs at a time.

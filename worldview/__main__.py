@@ -9,7 +9,12 @@
     python -m worldview sources          health of every source
     python -m worldview latest           latest collected articles
     python -m worldview process          tag new articles (categories, countries, rewrites)
-    python -m worldview run-cycle        collect + process (what the hourly schedule runs)
+    python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
+    python -m worldview analyse          group articles into topics and update trend counts
+    python -m worldview embed            optional: store meaning vectors with the small local model
+    python -m worldview topics           show the most important current topics
+    python -m worldview brief 123        internal brief: each source's own words, attributed
+    python -m worldview trends           show what got unusual coverage on the last full day
     python -m worldview categories       articles per category and country
 """
 
@@ -159,6 +164,9 @@ def cmd_run_cycle(cfg) -> int:
     """One hourly cycle: collect, then process. Holds the heavy-job lock throughout."""
     from worldview.collect.runner import collect
     from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.assess import assess_topics
+    from worldview.intel.topics import assign_topics
+    from worldview.intel.trends import compute_trends
     from worldview.process.pipeline import process_articles
     from worldview.utils.lock import HeavyJobLock, JobLocked
 
@@ -167,15 +175,197 @@ def cmd_run_cycle(cfg) -> int:
         with HeavyJobLock(cfg.data_dir / "locks", "run-cycle"):
             c = collect(cfg, factory, use_lock=False)
             p = process_articles(cfg, factory)
+            emb = _embed_if_enabled(cfg, factory)
+            t = assign_topics(factory, separate_sources=_separate_sources(cfg), **emb)
+            compute_trends(factory)
+            a = assess_topics(factory, **_feed_keys(cfg))
     except JobLocked as exc:
         print(f"Skipped: {exc}")
         log.info("Cycle skipped: %s", exc)
         return 0
     secs = (c.finished_at - c.started_at).total_seconds()
     msg = (f"Cycle done: {c.new_articles} new articles from {len(c.outcomes)} sources in {secs:.0f}s "
-           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} duplicate links set.")
+           f"({len(c.failed)} failed or blocked); processed {p.processed}, {p.rewrites_found} duplicate links set; "
+           f"{t.assigned} articles placed in topics ({t.new_topics} new); {a.built} briefs built or updated.")
     print(msg)
     log.info(msg)
+    return 0
+
+
+def _embed_if_enabled(cfg, factory) -> dict:
+    """When ai.embeddings.enabled: embed new articles and return the topic-matching settings."""
+    from worldview.intel.embed import embed_settings, run_embeddings
+    es = embed_settings(cfg)
+    if not es.enabled:
+        return {}
+    run_embeddings(cfg, factory)          # skips itself (and logs why) if memory is low
+    return {"embed_model": es.model, "embed_threshold": es.threshold}
+
+
+def cmd_embed(cfg, force: bool, limit: int | None) -> int:
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.embed import embed_settings, free_memory_mb, run_embeddings
+    from worldview.utils.lock import HeavyJobLock, JobLocked
+
+    es = embed_settings(cfg)
+    free = free_memory_mb()
+    print(f"Model: {es.model} (enabled in settings: {es.enabled}); free memory: "
+          f"{'unknown' if free is None else f'{free:.0f} MB'}, limit {es.min_free_mb:.0f} MB")
+    factory = make_session_factory(init_db(cfg))
+    try:
+        with HeavyJobLock(cfg.data_dir / "locks", "embed"):
+            r = run_embeddings(cfg, factory, force=force, limit=limit)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    if r.skipped_reason:
+        print(f"Skipped: {r.skipped_reason}")
+        return 1
+    print(f"Embedded {r.embedded} articles.")
+    return 0
+
+
+def _separate_sources(cfg) -> set[str]:
+    return {src.key for src in cfg.sources if not src.group_own_items}
+
+
+def _feed_keys(cfg) -> dict:
+    """Feed settings that shape briefs, as keyword arguments for assess_topics."""
+    return {"complete_keys": {src.key for src in cfg.sources if src.snippet_complete},
+            "newsletter_keys": {src.key for src in cfg.sources if src.newsletter_feed}}
+
+
+def cmd_analyse(cfg, rebuild: bool, dry_run: bool = False, embed_threshold: float | None = None) -> int:
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.assess import assess_topics
+    from worldview.intel.topics import assign_topics
+    from worldview.intel.trends import compute_trends
+    from worldview.utils.lock import HeavyJobLock, JobLocked
+
+    factory = make_session_factory(init_db(cfg))
+    try:
+        with HeavyJobLock(cfg.data_dir / "locks", "analyse"):
+            from worldview.intel.embed import embed_settings
+            es = embed_settings(cfg)
+            emb = {}
+            if embed_threshold is not None or es.enabled:
+                emb = {"embed_model": es.model,
+                       "embed_threshold": es.threshold if embed_threshold is None else embed_threshold}
+            t = assign_topics(factory, rebuild=rebuild, separate_sources=_separate_sources(cfg),
+                              dry_run=dry_run, **emb)
+            n = 0 if dry_run else compute_trends(factory)
+            a = None if dry_run else assess_topics(factory, **_feed_keys(cfg))
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    if dry_run:
+        print("Dry run: topic groups and trends were not saved (routine database setup still runs).")
+    print(f"Topics: {t.assigned} articles placed ({t.new_topics} new topics, {t.merged} merged, "
+          f"{t.dormant} went dormant, {t.skipped_shopping} shopping guides or horoscopes left out). "
+          f"Trends: {n} daily counts updated.")
+    if a is not None:
+        print(f"Briefs: {a.built} built or updated, {a.unchanged} unchanged.")
+    for title in t.skipped_titles[:10]:
+        print(f"  left out: {title[:100]}")
+    if len(t.skipped_titles) > 10:
+        print(f"  ... and {len(t.skipped_titles) - 10} more (listed in the log)")
+    return 0
+
+
+def cmd_topics(cfg, limit: int, category: str | None, show_all: bool = False) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+
+    factory = make_session_factory(init_db(cfg))
+    with factory() as s:
+        q = select(models.Topic).where(models.Topic.status == "active")
+        if category:
+            cid = s.scalar(select(models.Category.id).where(models.Category.key == category))
+            if cid is None:
+                print(f"Unknown category '{category}'.")
+                return 2
+            q = q.where(models.Topic.category_id == cid)
+        elif not show_all:
+            q = q.where(models.Topic.category_id.is_not(None))   # only the 5 intelligence categories
+        topics = s.scalars(q.order_by(models.Topic.importance.desc()).limit(limit)).all()
+        names = {c.id: c.name for c in s.scalars(select(models.Category))}
+        if not topics:
+            print("No active topics yet. Run: python -m worldview analyse")
+            return 0
+        for t in topics:
+            flag = "  [possible differences to check]" if t.has_conflicts else ""
+            print(f"[{t.importance:5.2f}] #{t.id} {t.title[:100]}{flag}")
+            print(f"        at least {t.source_count} feeds, {t.article_count} articles · "
+                  f"{names.get(t.category_id, 'no category')} · last {t.last_seen:%d %b %H:%M} UTC")
+    return 0
+
+
+def cmd_brief(cfg, topic_id: int) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.publish import citation
+
+    factory = make_session_factory(init_db(cfg))
+    from worldview.intel.assess import _fingerprint, feed_settings
+
+    labels = {"fact": "FACT", "claim": "REPORT (one source's words, not verified)", "assessment": "SYSTEM NOTE"}
+    with factory() as s:
+        t = s.get(models.Topic, topic_id)
+        a = s.scalar(select(models.Assessment).where(models.Assessment.topic_id == topic_id)
+                     .order_by(models.Assessment.id.desc()).limit(1))
+        if t is None or a is None:
+            print(f"No brief for topic {topic_id}. Active topics with 2+ sources get one: run analyse.")
+            return 2
+        arts = s.scalars(select(models.Article).where(models.Article.topic_id == topic_id)).all()
+        cs, ns = feed_settings(s, **_feed_keys(cfg))
+        if t.status != "active" or t.source_count < 2 or a.based_on != _fingerprint(arts, cs, ns):
+            print(f"The brief for topic {topic_id} is out of date (topic changed, closed, or rules updated). "
+                  f"Run analyse to rebuild it.")
+            return 2
+        print(a.headline)
+        print("INTERNAL RESEARCH ONLY - quotes publishers' feed text; do not publish.")
+        print(a.when_happened or "Article dates unknown")
+        print(f"Countries mentioned: {a.where_happened or 'none identified'}")
+        if a.executive_summary:
+            print(f"\nSummary: {a.executive_summary}")
+        print()
+        for st in a.statements:
+            label = st.label.value if hasattr(st.label, "value") else st.label
+            who = "" if label == "assessment" else f"  [per {st.attributed_to}]"
+            print(f"- {labels[label]}: {st.text}{who}")
+        print("\nSources:")
+        names = {r.id: r.name for r in s.scalars(select(models.Source))}
+        for art in s.scalars(select(models.Article).where(models.Article.topic_id == topic_id)
+                             .order_by(models.Article.published_at)):
+            print(f"  {citation(art, names.get(art.source_id, '?'))}")
+    return 0
+
+
+def cmd_trends(cfg, term_type: str, limit: int, today: bool) -> int:
+    from datetime import datetime, timezone
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.intel.trends import BASELINE_DAYS, baseline_status, latest_full_day, rising
+
+    factory = make_session_factory(init_db(cfg))
+    day = datetime.now(timezone.utc).date() if today else latest_full_day()
+    min_count = 1 if term_type != "keyword" else 3
+    with factory() as s:
+        status = baseline_status(s, day)
+        points = rising(s, day, term_type, limit, min_count=min_count,
+                        by="score" if status.ready else "count")
+    label = f"{day} UTC{' (so far today)' if today else ''}"
+    if not points:
+        print(f"No trend data for {label} yet. Run: python -m worldview analyse")
+        return 0
+    if not status.ready:
+        print(f"Building baseline: {status.full_days} of {BASELINE_DAYS} days of regular collection so far, "
+              f"so no 'unusual' scores yet.\nMost covered on {label} ({term_type}), by number of sources:")
+        for p in points:
+            print(f"  {p.term[:40]:<40} {p.count:>4} sources")
+        return 0
+    print(f"Unusual coverage on {label} ({term_type}): sources that day vs 7-day average")
+    for p in points:
+        print(f"  {p.term[:40]:<40} {p.count:>4} vs {p.baseline:>5.1f}   score {p.score:>6.2f}")
     return 0
 
 
@@ -301,7 +491,24 @@ def main(argv: list[str] | None = None) -> int:
     lat.add_argument("--all", action="store_true", help="include rewritten duplicates")
     proc = sub.add_parser("process", help="tag new articles with categories and countries")
     proc.add_argument("--reprocess", action="store_true", help="redo all articles (after editing keywords)")
-    sub.add_parser("run-cycle", help="collect then process (the hourly job)")
+    sub.add_parser("run-cycle", help="collect, process and analyse (the hourly job)")
+    an = sub.add_parser("analyse", help="group articles into topics and update trends")
+    an.add_argument("--rebuild", action="store_true", help="regroup the last 7 days from scratch")
+    an.add_argument("--dry-run", action="store_true", help="show what would happen without saving anything")
+    an.add_argument("--embed-threshold", type=float, help="use stored meaning vectors at this similarity (0-1)")
+    em = sub.add_parser("embed", help="optional: store meaning vectors with the small local model")
+    em.add_argument("--force", action="store_true", help="run even if free memory is below the limit")
+    em.add_argument("--limit", type=int, help="embed at most this many articles")
+    top = sub.add_parser("topics", help="most important current topics")
+    top.add_argument("--limit", type=int, default=15)
+    top.add_argument("--category", help="category key, e.g. cybersecurity")
+    top.add_argument("--all", action="store_true", help="include general news outside the 5 categories")
+    br = sub.add_parser("brief", help="internal brief for one topic: each source's own words, attributed")
+    br.add_argument("topic_id", type=int)
+    tr = sub.add_parser("trends", help="what is getting unusual coverage today")
+    tr.add_argument("--type", dest="term_type", default="keyword", choices=["keyword", "category", "country"])
+    tr.add_argument("--limit", type=int, default=15)
+    tr.add_argument("--today", action="store_true", help="today so far instead of the last full day")
     cat = sub.add_parser("categories", help="article counts per category and country")
     cat.add_argument("--days", type=int, default=7)
     args = parser.parse_args(argv)
@@ -338,6 +545,16 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_process(cfg, args.reprocess)
         if args.command == "run-cycle":
             return cmd_run_cycle(cfg)
+        if args.command == "analyse":
+            return cmd_analyse(cfg, args.rebuild, args.dry_run, args.embed_threshold)
+        if args.command == "embed":
+            return cmd_embed(cfg, args.force, args.limit)
+        if args.command == "topics":
+            return cmd_topics(cfg, args.limit, args.category, args.all)
+        if args.command == "brief":
+            return cmd_brief(cfg, args.topic_id)
+        if args.command == "trends":
+            return cmd_trends(cfg, args.term_type, args.limit, args.today)
         if args.command == "categories":
             return cmd_categories(cfg, args.days)
     except Exception as exc:  # last-resort handler: log full detail, show a short message

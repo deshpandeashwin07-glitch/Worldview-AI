@@ -212,6 +212,7 @@ sources:
     reliability: 0.85
     enabled: true
     verified: true
+    snippet_complete: true   # summaries are whole sentences without a final full stop (checked 2026-12-01)
 
   - key: the_hindu_national
     name: "The Hindu - National"
@@ -223,6 +224,7 @@ sources:
     reliability: 0.85
     enabled: true
     verified: true
+    snippet_complete: true   # summaries are whole sentences without a final full stop (checked 2026-12-01)
 
   - key: indian_express
     name: "The Indian Express"
@@ -380,6 +382,7 @@ sources:
     reliability: 0.8
     enabled: true
     verified: true
+    newsletter_feed: true   # some snippets open with "Everything you need to know..." (seen 2026-12-01)
 
   - key: ft_home
     name: "Financial Times (headlines only)"
@@ -694,6 +697,7 @@ sources:
     max_items: 15              # 100 product notes a day would swamp Technology
     enabled: true
     verified: true
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   - key: sciencedaily
     name: "ScienceDaily - All"
@@ -763,6 +767,7 @@ sources:
     reliability: 1.0
     enabled: true
     verified: true
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   - key: sebi
     name: "SEBI - Updates"
@@ -776,6 +781,7 @@ sources:
     reliability: 1.0
     enabled: true
     verified: true
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   - key: federal_reserve
     name: "US Federal Reserve - Press Releases"
@@ -835,6 +841,7 @@ sources:
     enabled: true
     verified: true
     notes: "Daily feed of new papers; replaces the API source, which robots.txt forbids."
+    group_own_items: false   # separate notices/announcements, not one developing story
 
   # Example of a source that is refused in commercial mode (kept disabled as documentation).
   - key: guardian_api

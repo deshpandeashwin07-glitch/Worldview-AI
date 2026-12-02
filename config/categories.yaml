@@ -25,7 +25,7 @@ categories:
     name: "Cybersecurity"
     description: "Cyberattacks, data breaches, ransomware, zero-day vulnerabilities, security research and security regulation."
     subtopics: [cyberattacks, data-breaches, ransomware, zero-days, security-research, infosec, security-regulation]
-    keywords: ["cyberattack*", "cyber attack*", "cybersecurity", "cyber security", "data breach*", "breach*", "ransom*",
+    keywords: ["cyberattack*", "cyber attack*", "cyber-attack*", "cybersecurity", "cyber security", "data breach*", "breach*", "ransom*",
                "zero-day", "zero day", "vulnerabilit*", "=CVE", "cve-*", "malware", "phishing", "hacker*", "hacked",
                "exploit*", "botnet*", "ddos", "spyware", "infostealer*", "backdoor*", "threat actor*", "apt group",
                "cert-in", "cisa", "ncsc", "enisa", "patch tuesday", "security flaw*", "security update*", "leaked data"]

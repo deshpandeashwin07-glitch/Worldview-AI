@@ -183,3 +183,194 @@ Open items carried to Phase 4:
   permitted DPDP sources (MeitY / Data Protection Board pages) are needed
 - arXiv papers fall back to AI; using each paper's own arXiv category would be more precise
 - Each publisher's terms for commercial newsletter use still need a human check
+
+## Phase 4 - Intelligence engine (in progress)
+
+Built so far (no AI, no new dependencies):
+- Topics (`worldview/intel/topics.py`): related articles from different sources are grouped by
+  rarity-weighted word overlap. A match also needs two shared headline words, one of them an
+  ordinary word rather than a name, so two unrelated Apple stories stay apart. Duplicate copies
+  join their original's topic. Topics close after 3 quiet days. Importance favours the number of
+  independent sources and recent activity
+- Trends (`worldview/intel/trends.py`): per day, how many different sources mention each headline
+  term, category and country, compared with the previous 7-day average
+- Commands: `analyse [--rebuild]`, `topics`, `trends`; `run-cycle` now also analyses
+- 146 automated tests
+
+First laptop review (2026-12-01): groups that formed were mostly right (20 of 25), but many
+same-event articles were split (22 of the 28 closest split pairs were one event). Wrong groups were
+shopping guides and unrelated SEBI orders; trend scores were meaningless without history. Fixes:
+- Event words now come from a list of news verbs and nouns (breach, shuts, detects, fined ...)
+  matched on a light stem, whatever the capitalisation; very close matches with 4+ shared
+  headline words may join without one
+- Open topics about the same development are merged, but only when every article of the smaller
+  topic matches the larger one (no chaining)
+- Regulator boilerplate ("Adjudication Order in the matter of") is ignored; shopping round-ups
+  are left out of topics and trends
+- Topic titles: the headline closest to the whole topic, never a live blog or explainer if
+  avoidable
+- `topics` shows only the 5 categories by default (`--all` for everything)
+- Trends: numbers, months, common headline verbs, "UN" and country names removed from keywords;
+  earlier days scaled by how many sources were collected; `trends` shows the last full day and
+  says "building baseline" until 7 days of regular collection exist; rows are updated, never
+  deleted
+- `analyse --rebuild` only regroups the last 7 days
+- 152 automated tests
+
+Second laptop review (new sample, 2026-12-01): 22 of 25 groups right (88%, up from 80%); React2Keys,
+Estonia and WP Rocket now whole. But the shopping filter treated any "deal" as shopping and hid 14
+real stories (India-US trade deal, takeovers, share deals), and big stories (Canada cyberattack,
+Nvidia hearing, Anthropic delay) were still split. Fixes:
+- Shopping needs a clear shopping phrase ("Cyber Monday deals", "best ... deals", "deals under $",
+  coupons, "up to 50% off"); "deal" alone is news. Horoscopes are also left out. `analyse` lists
+  what it left out
+- Topic vectors use word stems (suspects/suspected, cyberattacks/cyberattack); hyphens joined
+  (cyber-attack); country adjectives mapped (Canadian -> Canada)
+- "lose/loss" removed from event words (its stem matched "Los Angeles"); vague words (against,
+  board, government ...) no longer count as event words
+- Four or more shared headline words plus an event word allow a lower similarity; very close
+  topics may merge without an event word; rejected merges are logged with their scores
+- SEBI "Order for Compliance" / "General Remittance Order" / appeal numbers ignored
+- Topic category chosen by total keyword evidence (not a tie on article counts)
+- "Who is / What is ..." headlines are not used as topic titles when a news headline exists
+- Trends: more vague words removed; a day only counts towards the baseline when collection ran in
+  at least 12 different hours and reached at least half the usual sources
+- 182 automated tests
+
+Third laptop review (2026-12-01): the filter fix worked (all 54 left-out titles were shopping or
+horoscopes), but looser matching dropped accuracy to 13 of 25 (52%): big topics pulled in other
+stories (four separate breaches in one topic, Nvidia board news inside the hearing topic). Joining
+two stories is worse than splitting one, so matching was redesigned around article pairs:
+- Two articles match only if their headlines share a name or number (an "anchor", e.g. Canada,
+  React2Keys, 182) AND an event word, and enough of the shorter headline; or they are the same
+  headline reworded. A shared company alone or a shared theme alone ("hackers exploit") is never
+  enough. Words other articles use in lower case count as ordinary words, which handles Title Case
+- A topic of 3+ articles accepts a new article only if it matches two members; topics merge only
+  when two article pairs across them match
+- `group_own_items: false` for AWS, SEBI, RBI and arXiv: their items never group with each other
+- Subject nouns (bill, law, model, policy, rate) and reporting verbs no longer count as events
+- `analyse --dry-run` regroups in memory and saves nothing, for comparing rules
+- After a rebuild, topics left empty are marked merged with zero counts; dormant counts are fixed
+- Left-out articles are recorded once (`topic_excluded`), not re-checked and re-logged every run
+- Horoscopes get no category ("Gemini" the sign is not the AI model); `cyber-attack*` added
+- Country adjectives come from a fixed list (no more eurozone -> EU); more vague trend words removed
+- A day counts towards the trend baseline with collection in at least 8 different hours
+- 186 automated tests, including one realistic mix of every right and wrong group from the review
+
+Fourth laptop review (2026-12-01): the pair-based rules kept more stories together but joined
+separate ones (36% of sampled topics right; 5 of 13 must-apart checks). Comparing all four
+versions on the same database: must-together went 8 -> 14 -> 18 -> 22 of 30 while must-apart went
+11 -> 9 -> 5 -> 5 of 13. Headline word rules cannot tell "same event" from "same subject".
+Decision: STRICT mode by default. Topics only group copies and reworded headlines (4+ shared
+words, 60% overlap); a newcomer must match half the topic; merges obey the same rule per article
+(closes the merge gap); AWS/SEBI/RBI/arXiv items appear at most once per topic. Source counts are
+therefore conservative (stories are split rather than wrongly joined). Must-apart cases are hard
+tests; must-together cases are marked expected-to-fail until meaning comparison is added.
+Next: a small free local text-comparison model (needs the owner's approval to download).
+- 183 automated tests pass, 4 expected failures (must-together, strict mode)
+- Strict-mode laptop check: 13 of 13 must-apart checks passed; 21 of 25 sampled topics right
+  (84%), 18 of 19 multi-source topics right. One wrong group came from dates ("October 28, 2026")
+  counting as shared words. Fixes: dates (months, years, day numbers next to a month) are ignored
+  in headline matching; same-source matches need 80% overlap; a duplicate copy cannot bring a
+  second AWS/SEBI/RBI/arXiv item into a topic; topics regrouped by a rebuild go dormant at once
+  if their last article is older than 3 days; must-apart checks are now ordinary tests
+- 188 automated tests pass, 4 expected failures (must-together, strict mode)
+- Reports must treat topic source counts as "at least N sources": strict grouping splits
+  big stories, so counts are often too low and a story can appear more than once
+- Laptop check of 9cbb1d9 (2026-12-01): all 13 must-apart and 9 extra checks pass; real database
+  rebuilt with strict topics; random sample 24 of 25 right (96%), 0 wrong (existing articles, so
+  a sample of newly collected articles is still needed). Date matching now finds full dates in
+  the raw headline ("28-29 May 2026", "May 28", "October 19 and October 28, 2026"), so the verb
+  "may" is not a month and "28 killed in October floods" keeps 28
+
+Assessments (rule-based, no AI) - `worldview/intel/assess.py`:
+- For each active topic with 2+ sources: statements from the opening sentences of feed snippets
+  (headline if none). The same statement from 2+ different sources is labelled FACT (meaning
+  corroborated); from one source CLAIM, attributed; the system's own notes ASSESSMENT
+- Differing figures (e.g. "5 million customers" vs "6 million customers") between sources are
+  stored as conflicts with source and time; a source updating its own figure is not a conflict;
+  percentages are ignored (too often about different things). Worded as "sources report
+  different figures ... may reflect updates over time"
+- "Why it matters" is left empty rather than invented; it is for the optional local AI step
+- Statements quote short feed snippets and are internal; newsletter text must be our own wording
+- Rebuilt only when a topic's articles change; `brief <topic id>` prints it; `topics` shows ids,
+  "at least N sources" and a flag for differing figures; `run-cycle` and `analyse` include it
+- 192 automated tests
+
+Assessment review on the laptop (2026-12-01): only 7 of 26 FACT statements were fully supported by
+every listed source; 13 credited a source with details it did not report (word overlap merged a
+short related sentence into a longer one). Sentences themselves were never invented, and every
+single-source CLAIM was attributed correctly. Changes:
+- FACT labels, merged statements and generated summaries are switched OFF. A brief now lists
+  each source's own headline and first clean sentence, attributed, marked "not verified"
+- Text cleaning: "Mr." / "U.S." no longer split sentences; feed footers ("The post ... appeared
+  first on"), "[...]", newsletter intros and cut-off sentences are dropped
+- Figure comparison is disabled until it can tell totals from single incidents, killed from
+  injured, and estimates from minimums
+- Wording: "Earliest article in this group" (not "first reported"), "Countries mentioned" (not
+  "where"), "at least N feeds" (feeds are not independent publishers)
+- Briefs rebuild when a topic's articles, their text, or the rules change (RULES_VERSION), so the
+  50 saved briefs are replaced on the next run; `brief` refuses to show an out-of-date brief and
+  says INTERNAL RESEARCH ONLY
+- 193 automated tests
+- Laptop check of 15278e8: all 229 reports in 50 rebuilt briefs were one article's own words with
+  the right source (0 misattributions, 0 FACTs, 0 summaries). Follow-ups (RULES_VERSION 3):
+  Fortune's "Everything you need to know..." opener and IEEE's "also appeared in ... newsletter"
+  line removed; The Hindu's feeds (`snippet_complete: true`) keep whole sentences that have no
+  final full stop unless they look cut off (nothing is added to the text); every headline is
+  always shown and sentences fill the remaining room; `topics` says "feeds"
+- 196 automated tests
+- Follow-ups (RULES_VERSION 4): IEEE's "This article is crossposted from ... newsletter" line
+  removed; the "Everything you need to know" opener is removed only for feeds marked
+  `newsletter_feed: true` (Fortune); feed settings are part of the brief fingerprint, so changing
+  them in sources.yaml rebuilds affected briefs
+- Laptop check of af631db: real briefs replaced (247 reports, 0 misattributions, 0 FACTs);
+  new-article topic check has 7 eligible topics so far (all right; too few to score)
+
+### Optional local model for same-event grouping (owner approved testing, 2026-12-01)
+
+Code is in place but OFF (`ai.embeddings.enabled: false`). Nothing is downloaded until the owner
+confirms the list below. Strict word rules stay as the fallback; the meaning check only adds
+cross-source joins (same 48 h window, at least one shared headline word, quorum and
+one-per-topic rules unchanged). Same-source pairs never join on meaning.
+
+- `python -m worldview embed [--limit N] [--force]` stores vectors (skips if free memory < `min_free_mb`, 800 MB).
+- `python -m worldview analyse --dry-run --embed-threshold 0.88` previews grouping with vectors.
+- `scripts/eval_embeddings.py --checks checks.json --thresholds ...` compares thresholds with the
+  must-apart / must-together checks on a database copy and lists every new join for hand review.
+
+Download list for the laptop (Windows, Python 3.12), checked 2026-12-01:
+
+| Item | Size | Licence |
+|---|---|---|
+| Model Qdrant/bge-small-en-v1.5-onnx-Q (BAAI bge-small-en-v1.5, quantised) | ~67 MB | MIT |
+| onnxruntime 1.32.0 | 15.9 MB | MIT |
+| numpy 2.5.5 | 12.0 MB | BSD-3-Clause (+ permissive bundled parts) |
+| pillow 13.0.0 | 6.9 MB | MIT-CMU |
+| hf_xet 1.8.0 | 3.7 MB | Apache-2.0 |
+| tokenizers 0.23.3 | 2.7 MB | Apache-2.0 |
+| huggingface_hub 1.33.0 | 0.8 MB | Apache-2.0 |
+| fastembed 0.9.1 and 20 small packages (protobuf, fsspec, filelock, loguru, mmh3, py_rust_stemmers, tqdm, click, requests, urllib3, certifi, charset_normalizer, idna, packaging, flatbuffers, typing_extensions, anyio, h11, httpcore; plus colorama / win32_setctime on Windows) | ~3 MB | Apache-2.0, MIT, BSD, MPL-2.0, PSF-2.0 |
+
+Total about 112 MB (packages ~45 MB, some already installed). All free and open source; no account,
+key or paid service. Model test needs normal apps closed (laptop had only 0.2 GB free with apps open).
+
+#### Laptop test result (2026-12-02, database copy, 1,678 articles from the last 7 days)
+
+Owner approved the download in writing. pip installed exactly the listed 20 packages; model revision
+aa8f8b060edb (67 MB). Embedding took 83 s, peak 519 MB, free memory never below 1,238 MB.
+Tests on laptop: 203 passed, 4 xfailed. Real database unchanged; model still OFF in settings.
+
+| Rules | Must-apart pairs joined (of 305) | Must-together pairs joined (of 260) | New cross-source pairs |
+|---|---|---|---|
+| Strict only | 0 | 110 | - |
+| meaning 0.82 | 7 (fail) | 193 | 207 |
+| meaning 0.85 | 5 (fail) | 170 | 124 |
+| **meaning 0.88** | **0** | **146** | **64** (63 right, 1 borderline, 0 wrong by hand review) |
+| meaning 0.90 | 0 | 126 | 39 |
+| meaning 0.92 | 0 | 114 | 16 |
+
+Failures below 0.88 were separate Nvidia stories (board changes vs compliance chief vs Huang hearing)
+and two Cyber Monday headphone deals the shopping filter missed. 0.88 was chosen on the same reviewed
+stories, so before switching it on: review a fresh sample of newly collected articles (whole topics,
+not just pairs), and keep the must-apart checks automatic.

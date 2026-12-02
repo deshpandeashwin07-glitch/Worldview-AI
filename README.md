@@ -61,10 +61,14 @@ small model running locally through [Ollama](https://ollama.com).
 | `python -m worldview collect` | Collect once from every active source |
 | `python -m worldview collect --source krebs` | Collect from one source (repeat `--source` for more) |
 | `python -m worldview sources` | Health of every source: articles, failures, last status |
-| `python -m worldview run-cycle` | **The hourly job:** collect, then process |
+| `python -m worldview run-cycle` | **The hourly job:** collect, process, then analyse |
 | `python -m worldview process` | Tag new articles with categories and countries, link rewritten duplicates |
 | `python -m worldview process --reprocess` | Redo all articles (after editing `categories.yaml`) |
 | `python -m worldview categories` | Articles per category and top countries, last 7 days |
+| `python -m worldview analyse` | Group articles into topics and update daily trend counts (`--rebuild` regroups) |
+| `python -m worldview topics` | Most important current topics in the 5 categories (`--category cybersecurity`, `--all`) |
+| `python -m worldview brief 123` | One topic's assessment: facts (2+ sources), claims (1 source, attributed) and system notes such as differing figures |
+| `python -m worldview trends` | Unusual coverage on the last full day (`--type keyword/category/country`, `--today`) |
 | `python -m worldview latest` | The 20 most recent stories (`~` marks a date the source did not give) |
 | `python -m worldview latest --category cybersecurity --country IN` | Filter by category and/or country |
 | `python -m worldview diagnose sebi` | Fetch one source and explain robots.txt, parsing and dates (stores nothing) |

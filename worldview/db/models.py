@@ -142,10 +142,13 @@ class Article(Base):
     duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey("articles.id"))
     importance: Mapped[float] = mapped_column(Float, default=0.0)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)  # float32 vector (Phase 4)
+    embedding_model: Mapped[str | None] = mapped_column(String(64))  # model that made the vector
     content_trimmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Link contains a personal identifier (e.g. a PAN in a SEBI order URL): never publish the link.
     link_has_identifier: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    # Why the article was left out of topics (e.g. "shopping", "horoscope"); checked once, not every run.
+    topic_excluded: Mapped[str | None] = mapped_column(String(32))
 
     source: Mapped[Source] = relationship(back_populates="articles")
     topic: Mapped["Topic | None"] = relationship(back_populates="articles")
@@ -239,6 +242,8 @@ class Assessment(Base):
     ai_provider: Mapped[str] = mapped_column(String(32), default="none")
     ai_model: Mapped[str | None] = mapped_column(String(128))
     unsupported_flags: Mapped[list] = mapped_column(JSON, default=list)  # names/numbers not in sources
+    # Fingerprint of the articles this assessment was built from; rebuilt only when it changes.
+    based_on: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     statements: Mapped[list["Statement"]] = relationship(back_populates="assessment",

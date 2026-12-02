@@ -34,7 +34,7 @@ MIN_TOKENS = 4
 WINDOW = timedelta(days=3)               # identical headlines
 REWRITE_WINDOW = timedelta(hours=24)      # reworded headlines
 NON_NEWS_RE = re.compile(
-    r"^\s*(why|how|what|explained|explainer|analysis|opinion|comment|editorial|view|podcast|quiz|watch|live)\b"
+    r"^\s*who (is|was|are|were)\b|^\s*(why|how|what|explained|explainer|analysis|opinion|comment|editorial|view|podcast|quiz|watch|live)\b"
     r"|\b(explained|what to know|what we know|things to know|fact check)\b"
     r"|\b(to host|set to (meet|visit|host|announce|launch)|to meet|will meet|to visit|will visit|ahead of)\b",
     re.IGNORECASE)
