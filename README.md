@@ -129,3 +129,15 @@ worldview-ai/
 ## Logs
 
 All commands write to `data/logs/worldview.log` (rotated at 5 MB, 5 files kept).
+
+## Dashboard (Phase 5)
+
+```
+.venv\Scripts\python -m pip install -r requirements.txt     # once: adds Streamlit
+.venv\Scripts\python -m worldview dashboard                 # opens http://localhost:8501
+```
+
+Read-only and reachable from this computer only (127.0.0.1). Pages: Overview (counts, top topics by
+category with each topic's brief and article links, coverage charts), Trends, Latest articles, Feed
+health. Briefs are marked INTERNAL RESEARCH ONLY. Links containing personal data are never shown.
+Press Ctrl+C in the window to stop it.

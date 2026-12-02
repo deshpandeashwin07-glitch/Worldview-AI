@@ -374,3 +374,13 @@ Failures below 0.88 were separate Nvidia stories (board changes vs compliance ch
 and two Cyber Monday headphone deals the shopping filter missed. 0.88 was chosen on the same reviewed
 stories, so before switching it on: review a fresh sample of newly collected articles (whole topics,
 not just pairs), and keep the must-apart checks automatic.
+
+## Phase 5 - Dashboard (in progress)
+
+- `worldview/dashboard/data.py`: read-only queries (overview, topics, topic detail with brief, trends,
+  category and daily counts, latest articles, feed health). Tested directly; a test checks they change nothing.
+- `worldview/dashboard/app.py`: Streamlit pages Overview, Trends, Latest articles, Feed health.
+  Times shown in Asia/Kolkata. Warns if no collection for 3 hours. Stale briefs are not shown.
+- `python -m worldview dashboard` binds to 127.0.0.1 only, usage statistics off.
+- Cloud: 210 passed, 4 xfailed; every page rendered headless on test data and on an empty database.
+- Laptop: hourly collection scheduled 11:00-19:00 Mon-Sat (owner approved 2026-12-02).

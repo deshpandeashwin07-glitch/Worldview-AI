@@ -8,6 +8,8 @@ python-dotenv>=1.0,<2.0   # loads secrets from .env (never committed)
 httpx>=0.27,<1.0          # HTTP client (Ollama now, collectors in Phase 2)
 psutil>=5.9,<8.0          # hardware / memory checks and benchmark
 feedparser>=6.0,<7.0      # reads RSS and Atom feeds (Phase 2)
+streamlit>=1.40,<2.0      # local dashboard in the browser (Phase 5, Apache-2.0)
+tzdata>=2024.1            # time zone names on Windows (Phase 5, Apache-2.0)
 
 # Development and testing
 pytest>=8.0,<10.0

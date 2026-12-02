@@ -11,6 +11,7 @@
     python -m worldview process          tag new articles (categories, countries, rewrites)
     python -m worldview run-cycle        collect + process + analyse (what the hourly schedule runs)
     python -m worldview analyse          group articles into topics and update trend counts
+    python -m worldview dashboard        open the dashboard in the browser (this computer only)
     python -m worldview embed            optional: store meaning vectors with the small local model
     python -m worldview topics           show the most important current topics
     python -m worldview brief 123        internal brief: each source's own words, attributed
@@ -223,6 +224,28 @@ def cmd_embed(cfg, force: bool, limit: int | None) -> int:
         return 1
     print(f"Embedded {r.embedded} articles.")
     return 0
+
+
+def cmd_dashboard(cfg, port: int) -> int:
+    """Start Streamlit on this computer only (127.0.0.1). Read-only; Ctrl+C stops it."""
+    import subprocess
+    from pathlib import Path
+    try:
+        import streamlit  # noqa: F401
+    except ImportError:
+        print("Streamlit is not installed. Run: pip install -r requirements.txt")
+        return 2
+    from worldview.db.session import init_db
+    init_db(cfg)                                    # make sure the database and tables exist
+    app = Path(__file__).resolve().parent / "dashboard" / "app.py"
+    print(f"Dashboard: http://localhost:{port}  (press Ctrl+C here to stop it)")
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.address", "127.0.0.1",
+           "--server.port", str(port), "--browser.gatherUsageStats", "false", "--server.headless", "false",
+           "--client.toolbarMode", "minimal"]
+    try:
+        return subprocess.call(cmd)
+    except KeyboardInterrupt:
+        return 0
 
 
 def _separate_sources(cfg) -> set[str]:
@@ -496,6 +519,8 @@ def main(argv: list[str] | None = None) -> int:
     an.add_argument("--rebuild", action="store_true", help="regroup the last 7 days from scratch")
     an.add_argument("--dry-run", action="store_true", help="show what would happen without saving anything")
     an.add_argument("--embed-threshold", type=float, help="use stored meaning vectors at this similarity (0-1)")
+    dash = sub.add_parser("dashboard", help="open the dashboard in the browser (this computer only)")
+    dash.add_argument("--port", type=int, default=8501)
     em = sub.add_parser("embed", help="optional: store meaning vectors with the small local model")
     em.add_argument("--force", action="store_true", help="run even if free memory is below the limit")
     em.add_argument("--limit", type=int, help="embed at most this many articles")
@@ -547,6 +572,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_run_cycle(cfg)
         if args.command == "analyse":
             return cmd_analyse(cfg, args.rebuild, args.dry_run, args.embed_threshold)
+        if args.command == "dashboard":
+            return cmd_dashboard(cfg, args.port)
         if args.command == "embed":
             return cmd_embed(cfg, args.force, args.limit)
         if args.command == "topics":
