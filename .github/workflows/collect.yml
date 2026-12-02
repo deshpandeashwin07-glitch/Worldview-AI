@@ -21,6 +21,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Feed summaries are publishers' text: never publish them from a public repository.
+      - name: Stop unless the repository is private
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          vis=$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY" \
+                | python3 -c "import json,sys; print(json.load(sys.stdin).get('private'))")
+          if [ "$vis" != "True" ]; then
+            echo "::error::Repository is public. Make it private (Settings > General > Danger Zone) before collecting here."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
