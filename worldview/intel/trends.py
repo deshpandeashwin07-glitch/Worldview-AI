@@ -35,6 +35,8 @@ from worldview.intel.text import bigrams, is_not_intelligence, words
 from worldview.process.countries import ALIASES
 
 BASELINE_DAYS = 7
+BASELINE_SEARCH_DAYS = 21  # look back this far for the 7 most recent days with regular collection,
+                           # so days the laptop is off (e.g. Sundays) are skipped, not counted as zero
 MIN_SOURCES = 2          # a keyword must appear in at least 2 sources that day to be stored
 
 MONTHS = set("""january february march april may june july august september october november december
@@ -89,17 +91,27 @@ def _active_sources(s: Session, start: datetime) -> dict[date, int]:
     return _run_stats(s, start)[0]
 
 
-def full_days(s: Session, day: date) -> list[date]:
-    """Earlier days (within the baseline window) that had regular, hour-by-hour collection."""
-    start = datetime.combine(day - timedelta(days=BASELINE_DAYS), time.min, tzinfo=timezone.utc)
-    srcs, hours = _run_stats(s, start)
+def _is_full(d: date, srcs: dict[date, int], hours: dict[date, int], usual: int) -> bool:
+    return hours.get(d, 0) >= MIN_HOURS_FOR_FULL_DAY and srcs.get(d, 0) >= MIN_SOURCE_SHARE * usual
+
+
+def _full_before(day: date, srcs: dict[date, int], hours: dict[date, int]) -> list[date]:
+    """Up to BASELINE_DAYS most recent earlier days with regular collection (newest first)."""
     usual = max(srcs.values(), default=0)
     out = []
-    for k in range(1, BASELINE_DAYS + 1):
+    for k in range(1, BASELINE_SEARCH_DAYS + 1):
         d = day - timedelta(days=k)
-        if hours.get(d, 0) >= MIN_HOURS_FOR_FULL_DAY and srcs.get(d, 0) >= MIN_SOURCE_SHARE * usual:
+        if _is_full(d, srcs, hours, usual):
             out.append(d)
+            if len(out) == BASELINE_DAYS:
+                break
     return out
+
+
+def full_days(s: Session, day: date) -> list[date]:
+    """The earlier days with regular, hour-by-hour collection that the baseline for `day` uses."""
+    start = datetime.combine(day - timedelta(days=BASELINE_SEARCH_DAYS), time.min, tzinfo=timezone.utc)
+    return _full_before(day, *_run_stats(s, start))
 
 
 def baseline_status(s: Session, day: date) -> BaselineStatus:
@@ -111,7 +123,7 @@ def compute_trends(factory: sessionmaker[Session], days: int = 14, today: date |
     """Recompute TrendPoints for the last `days` days. Returns rows written or updated."""
     today = today or datetime.now(timezone.utc).date()
     first = today - timedelta(days=days - 1)
-    start = datetime.combine(first - timedelta(days=BASELINE_DAYS), time.min, tzinfo=timezone.utc)
+    start = datetime.combine(first - timedelta(days=BASELINE_SEARCH_DAYS), time.min, tzinfo=timezone.utc)
 
     sources: dict[tuple[str, str], dict[date, set[int]]] = defaultdict(lambda: defaultdict(set))
     with factory() as s:
@@ -126,7 +138,7 @@ def compute_trends(factory: sessionmaker[Session], days: int = 14, today: date |
         ctry = defaultdict(list)
         for aid, cid in s.execute(select(models.ArticleCountry.article_id, models.ArticleCountry.country_id)):
             ctry[aid].append(cid)
-        active = _active_sources(s, start)
+        active, run_hours = _run_stats(s, start)
 
     for aid, src, title, published in arts:
         if published is None or is_not_intelligence(title):
@@ -147,6 +159,8 @@ def compute_trends(factory: sessionmaker[Session], days: int = 14, today: date |
         a, b = active.get(d), active.get(prior)
         return (a / b) if a and b else 1.0
 
+    baseline_days = {first + timedelta(days=i): _full_before(first + timedelta(days=i), active, run_hours)
+                     for i in range(days)}
     computed: dict[tuple[str, str, date], tuple[int, float, float]] = {}
     for (term, ttype), per_day in sources.items():
         for i in range(days):
@@ -154,9 +168,9 @@ def compute_trends(factory: sessionmaker[Session], days: int = 14, today: date |
             n = len(per_day.get(d, ()))
             if n == 0 or (ttype == "keyword" and n < MIN_SOURCES):
                 continue
-            prior = [len(per_day.get(d - timedelta(days=k), ())) * scale(d, d - timedelta(days=k))
-                     for k in range(1, BASELINE_DAYS + 1)]
-            base = sum(prior) / BASELINE_DAYS
+            prior_days = baseline_days[d]
+            prior = [len(per_day.get(p, ())) * scale(d, p) for p in prior_days]
+            base = sum(prior) / len(prior_days) if prior_days else 0.0
             computed[(term[:256], ttype, d)] = (n, round(base, 3), trend_score(n, base))
 
     written = 0
@@ -188,5 +202,11 @@ def rising(s: Session, day: date, term_type: str = "keyword", limit: int = 15,
                           .order_by(*order).limit(limit)))
 
 
-def latest_full_day(now: datetime | None = None) -> date:
-    return ((now or datetime.now(timezone.utc)) - timedelta(days=1)).date()
+def latest_full_day(now: datetime | None = None, s: Session | None = None) -> date:
+    """Yesterday (UTC); with a session, the most recent earlier day that had regular collection."""
+    today = (now or datetime.now(timezone.utc)).date()
+    if s is not None:
+        days = full_days(s, today)
+        if days:
+            return days[0]
+    return today - timedelta(days=1)

@@ -370,9 +370,9 @@ def cmd_trends(cfg, term_type: str, limit: int, today: bool) -> int:
     from worldview.intel.trends import BASELINE_DAYS, baseline_status, latest_full_day, rising
 
     factory = make_session_factory(init_db(cfg))
-    day = datetime.now(timezone.utc).date() if today else latest_full_day()
     min_count = 1 if term_type != "keyword" else 3
     with factory() as s:
+        day = datetime.now(timezone.utc).date() if today else latest_full_day(s=s)
         status = baseline_status(s, day)
         points = rising(s, day, term_type, limit, min_count=min_count,
                         by="score" if status.ready else "count")

@@ -161,7 +161,7 @@ class Trends:
 
 def trends(s: Session, term_type: str = "keyword", day: date | None = None, limit: int = 20) -> Trends:
     from worldview.intel.trends import BASELINE_DAYS, baseline_status, latest_full_day, rising
-    day = day or latest_full_day()
+    day = day or latest_full_day(s=s)
     status = baseline_status(s, day)
     pts = rising(s, day, term_type, limit, min_count=3 if term_type == "keyword" else 1,
                  by="score" if status.ready else "count")

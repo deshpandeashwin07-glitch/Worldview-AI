@@ -384,3 +384,6 @@ not just pairs), and keep the must-apart checks automatic.
 - `python -m worldview dashboard` binds to 127.0.0.1 only, usage statistics off.
 - Cloud: 210 passed, 4 xfailed; every page rendered headless on test data and on an empty database.
 - Laptop: hourly collection scheduled 11:00-19:00 Mon-Sat (owner approved 2026-12-02).
+- Trends baseline now uses the 7 most recent days with regular collection (looking back up to 21 days),
+  so Sundays and other days the laptop is off are skipped instead of counted as zero. The default
+  trends day is the latest such day. (Laptop schedule is Mon-Sat 11:00-19:00 IST.)
