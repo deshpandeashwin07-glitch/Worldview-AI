@@ -539,3 +539,28 @@ def test_copy_cannot_bring_a_second_item_from_a_separate_source(cfg):
     other = _Item(A(8), {}, set(), set(), set(), None, "techcrunch")
     assert _source_conflict(newcomer, existing, m)
     assert not _source_conflict(other, existing, m)
+
+
+def test_baseline_skips_days_without_collection(cfg):
+    """A day the laptop is off (e.g. Sunday) is skipped, not counted as a zero day."""
+    from datetime import date, time
+    from worldview.intel.trends import baseline_status, full_days, latest_full_day
+    factory = make_session_factory(init_db(cfg))
+    day = date(2026, 12, 14)
+    with session_scope(factory) as s:
+        src = _src(s, "krebs")
+        for k in range(1, 10):
+            d = day - timedelta(days=k)
+            if k == 3:            # no collection that day
+                continue
+            for h in range(5, 14):
+                st = datetime.combine(d, time(h, 5), tzinfo=timezone.utc)
+                s.add(models.CollectionRun(source_id=src, started_at=st, finished_at=st,
+                                           status=models.RunStatus.success))
+    with factory() as s:
+        days = full_days(s, day)
+        assert len(days) == 7 and day - timedelta(days=3) not in days
+        assert days[-1] == day - timedelta(days=8)
+        assert baseline_status(s, day).ready
+        now = datetime.combine(day - timedelta(days=2), time(1), tzinfo=timezone.utc)
+        assert latest_full_day(now, s) == day - timedelta(days=4)    # skips the empty day

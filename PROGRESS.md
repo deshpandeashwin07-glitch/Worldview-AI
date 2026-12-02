@@ -374,3 +374,26 @@ Failures below 0.88 were separate Nvidia stories (board changes vs compliance ch
 and two Cyber Monday headphone deals the shopping filter missed. 0.88 was chosen on the same reviewed
 stories, so before switching it on: review a fresh sample of newly collected articles (whole topics,
 not just pairs), and keep the must-apart checks automatic.
+
+## Phase 5 - Dashboard (in progress)
+
+- `worldview/dashboard/data.py`: read-only queries (overview, topics, topic detail with brief, trends,
+  category and daily counts, latest articles, feed health). Tested directly; a test checks they change nothing.
+- `worldview/dashboard/app.py`: Streamlit pages Overview, Trends, Latest articles, Feed health.
+  Times shown in Asia/Kolkata. Warns if no collection for 3 hours. Stale briefs are not shown.
+- `python -m worldview dashboard` binds to 127.0.0.1 only, usage statistics off.
+- Cloud: 210 passed, 4 xfailed; every page rendered headless on test data and on an empty database.
+- Laptop: hourly collection scheduled 11:00-19:00 Mon-Sat (owner approved 2026-12-02).
+- Trends baseline now uses the 7 most recent days with regular collection (looking back up to 21 days),
+  so Sundays and other days the laptop is off are skipped instead of counted as zero. The default
+  trends day is the latest such day. (Laptop schedule is Mon-Sat 11:00-19:00 IST.)
+
+## Collection while the laptop is off (owner approved 2026-12-02)
+
+- `.github/workflows/collect.yml`: GitHub Actions runs `remote-export` every 2 hours (free minutes,
+  ~700-1,400 of 2,000/month). It collects into a throwaway database and keeps the last 96 hours of items
+  in `inbox.jsonl.gz` on the `collected` branch, force-pushed each run so the branch never grows.
+- Laptop: `run-cycle` imports that file first (`collection.remote_inbox.enabled`), through the same
+  storage code (duplicate checks, redaction, headlines-only rules). `python -m worldview import-remote`
+  does it by hand. A failure to read the branch is logged and the cycle continues.
+- Same rules as the laptop: robots.txt respected, only headlines, links, dates and permitted summaries.
