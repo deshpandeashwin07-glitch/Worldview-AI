@@ -1,5 +1,7 @@
 """Dashboard queries (plain Python) and a headless run of every Streamlit page."""
 
+from pathlib import Path
+
 import pytest
 from sqlalchemy import func, select
 
@@ -11,6 +13,8 @@ from worldview.intel.topics import assign_topics
 from worldview.intel.trends import compute_trends
 from worldview.process.pipeline import process_articles
 from tests.test_intel import _add, _src
+
+APP = str(Path(__file__).resolve().parents[1] / "worldview" / "dashboard" / "app.py")
 
 
 def _db(cfg):
@@ -76,7 +80,7 @@ def test_every_page_renders(cfg, config_dir, monkeypatch, page):
     from streamlit.testing.v1 import AppTest
     _db(cfg)
     monkeypatch.setenv("WORLDVIEW_CONFIG_DIR", str(config_dir))
-    at = AppTest.from_file("worldview/dashboard/app.py", default_timeout=30)
+    at = AppTest.from_file(APP, default_timeout=30)
     at.run()
     at.sidebar.radio[0].set_value(page).run()
     assert not at.exception, at.exception
@@ -90,7 +94,7 @@ def test_empty_database_renders(cfg, config_dir, monkeypatch):
     init_db(cfg)
     monkeypatch.setenv("WORLDVIEW_CONFIG_DIR", str(config_dir))
     for page in ["Overview", "Trends", "Latest articles", "Feed health"]:
-        at = AppTest.from_file("worldview/dashboard/app.py", default_timeout=30)
+        at = AppTest.from_file(APP, default_timeout=30)
         at.run()
         at.sidebar.radio[0].set_value(page).run()
         assert not at.exception, (page, at.exception)

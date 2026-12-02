@@ -141,7 +141,7 @@ def page_trends() -> None:
     table = [{"Term": r.term, "Feeds": r.count,
               **({"7-day average": round(r.baseline or 0, 1), "Unusual score": round(r.score or 0, 2)}
                  if tr.ready else {})} for r in tr.rows]
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.dataframe(table, hide_index=True, width="stretch")
 
 
 def page_latest() -> None:
@@ -165,7 +165,7 @@ def page_sources() -> None:
     st.dataframe([{"Feed": r.name, "On": "yes" if r.enabled else "no", "Licence": r.licence,
                    "Articles": r.articles, "Failures in a row": r.failures,
                    "Last success": ago(r.last_success), "Last status": (r.last_status or "")[:80]}
-                  for r in rows], hide_index=True, use_container_width=True)
+                  for r in rows], hide_index=True, width="stretch")
 
 
 PAGES = {"Overview": page_overview, "Trends": page_trends, "Latest articles": page_latest,
