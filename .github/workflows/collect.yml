@@ -6,7 +6,7 @@ name: Collect news (laptop off)
 
 on:
   schedule:
-    - cron: "23 */2 * * *"     # every 2 hours, at minute 23 (UTC)
+    - cron: "41 */2 * * *"     # every 2 hours, at minute 41 (UTC); GitHub may start runs late
   workflow_dispatch: {}
 
 permissions:
