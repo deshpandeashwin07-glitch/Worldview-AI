@@ -46,6 +46,8 @@ class Source:
     parser: str = "feed"
     max_items: int = 200        # cap per run (e.g. CISA KEV holds 1,000+ entries)
     timezone: str = "UTC"       # zone of dates the source publishes without one, e.g. "+05:30"
+    rank_by_relevance: bool = False  # keep the most relevant items (not the first) when capping
+    default_category: str | None = None  # used only when no keyword tags an article (specialist feeds)
     notes: str = ""
 
     def allowed_for(self, usage_mode: str) -> bool:
@@ -60,6 +62,8 @@ class Category:
     description: str
     keywords: list[str] = field(default_factory=list)
     subtopics: list[str] = field(default_factory=list)
+    min_score: float = 2.0
+    exclude: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -138,8 +142,10 @@ def _parse_categories(data: dict[str, Any]) -> list[Category]:
                 key=raw["key"],
                 name=raw["name"],
                 description=raw.get("description", ""),
-                keywords=[k.lower() for k in raw.get("keywords", [])],
+                keywords=[k if k.lstrip("+").startswith("=") else k.lower() for k in raw.get("keywords", [])],
+                exclude=[e.lower() for e in raw.get("exclude", [])],
                 subtopics=list(raw.get("subtopics", [])),
+                min_score=float(raw.get("min_score", 2.0)),
             )
         except KeyError as exc:
             raise ConfigError(f"categories.yaml: a category is missing {exc}") from exc
@@ -173,6 +179,8 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
                 parser=raw.get("parser") or "feed",
                 max_items=int(raw.get("max_items", 200)),
                 timezone=str(raw.get("timezone") or "UTC"),
+                rank_by_relevance=bool(raw.get("rank_by_relevance", False)),
+                default_category=raw.get("default_category"),
                 notes=raw.get("notes", ""),
             )
         except KeyError as exc:
@@ -197,7 +205,7 @@ def _parse_sources(data: dict[str, Any], category_keys: set[str]) -> list[Source
             raise ConfigError(f"{where}: max_items must be at least 1")
         if not 0.0 <= src.reliability <= 1.0:
             raise ConfigError(f"{where}: reliability must be between 0 and 1")
-        unknown = set(src.categories) - category_keys
+        unknown = (set(src.categories) | ({src.default_category} if src.default_category else set())) - category_keys
         if unknown:
             raise ConfigError(f"{where}: unknown categories {sorted(unknown)}")
         seen.add(src.key)

@@ -9,7 +9,7 @@ COUNTRIES = [
     ("CH", "Switzerland", "Europe"), ("SE", "Sweden", "Europe"), ("RU", "Russia", "Europe"),
     ("UA", "Ukraine", "Europe"), ("TR", "Turkey", "Middle East"), ("IL", "Israel", "Middle East"),
     ("AE", "United Arab Emirates", "Middle East"), ("SA", "Saudi Arabia", "Middle East"),
-    ("IR", "Iran", "Middle East"), ("QA", "Qatar", "Middle East"),
+    ("IR", "Iran", "Middle East"), ("PS", "Palestine", "Middle East"), ("QA", "Qatar", "Middle East"),
     ("SG", "Singapore", "Southeast Asia"), ("ID", "Indonesia", "Southeast Asia"),
     ("MY", "Malaysia", "Southeast Asia"), ("VN", "Vietnam", "Southeast Asia"),
     ("TH", "Thailand", "Southeast Asia"), ("PH", "Philippines", "Southeast Asia"),

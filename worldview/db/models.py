@@ -145,6 +145,7 @@ class Article(Base):
     content_trimmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Link contains a personal identifier (e.g. a PAN in a SEBI order URL): never publish the link.
     link_has_identifier: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
     source: Mapped[Source] = relationship(back_populates="articles")
     topic: Mapped["Topic | None"] = relationship(back_populates="articles")

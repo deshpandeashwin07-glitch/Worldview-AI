@@ -11,6 +11,8 @@
 #   parser       feed (RSS/Atom, default) | cisa_kev   - how to read the response
 #   max_items    most items stored per run (default 200)
 #   timezone     zone for dates the source gives without one, e.g. "+05:30" (default UTC)
+#   rank_by_relevance  true = when over max_items, keep the items most relevant to our categories
+#   default_category   specialist feeds only: category for items no keyword tags
 #
 # Phase 1 ships the 10 starter sources for Phase 2. The full candidate list
 # (95 sources) lives in the plan document and is added after testing.
@@ -689,6 +691,7 @@ sources:
     country: US
     licence: open
     reliability: 0.85
+    max_items: 15              # 100 product notes a day would swamp Technology
     enabled: true
     verified: true
 
@@ -753,6 +756,7 @@ sources:
     type: rss
     url: "https://www.rbi.org.in/pressreleases_rss.xml"
     categories: [business_finance]
+    default_category: business_finance   # regulator: untagged items are still markets/banking
     country: IN
     timezone: "+05:30"     # publishes Indian times without a zone
     licence: open
@@ -765,6 +769,7 @@ sources:
     type: rss
     url: "https://www.sebi.gov.in/sebirss.xml"
     categories: [business_finance]
+    default_category: business_finance   # regulator: untagged items are still markets/banking
     country: IN
     timezone: "+05:30"     # publishes Indian times without a zone
     licence: open
@@ -825,6 +830,8 @@ sources:
     licence: open
     reliability: 0.8
     max_items: 150
+    rank_by_relevance: true    # ~1,700 papers a day: keep the 150 most relevant to our categories
+    default_category: ai       # papers no keyword tags are still AI/ML research
     enabled: true
     verified: true
     notes: "Daily feed of new papers; replaces the API source, which robots.txt forbids."

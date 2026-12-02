@@ -18,7 +18,7 @@ Plan: "Worldview AI: Architecture and Development Plan" (approved 1 December 202
 | --- | --- | --- |
 | 1. Foundation | Done | 29 tests pass on the laptop; Ollama deferred to Phase 4 |
 | 2. Data collection | Done, pending 24-hour run | 60 verified sources, 2,819 articles collected on the laptop |
-| 3. Database and de-duplication | Not started | Schema already in place |
+| 3. Database and processing | In progress | Tagging, countries, rewrite detection built; laptop test pending |
 | 4. Intelligence engine | Not started | Model choice depends on laptop benchmark |
 | 5. Dashboard and search | Not started | |
 | 6. Automation and email | Not started | |
@@ -122,3 +122,64 @@ Gate to finish Phase 2:
 - [x] All tests pass in the cloud (76)
 - [x] Real collection on the laptop; broken sources disabled, 60 working ones marked verified
 - [ ] 24 hours of hourly collection without errors (runs with Phase 6 scheduling, or manually)
+
+## Phase 3 - Database and processing
+
+Built:
+- Category tagging without AI: whole-word keyword rules from `config/categories.yaml` (title counts
+  double, the source's own categories add a small bonus, per-category threshold). An article can
+  have several categories; the strongest is its primary one
+- Country tagging from country names, demonyms, cities and institutions (case-sensitive, so "us"
+  and "china" the material do not count); the source's own country is not assumed
+- Rewritten-duplicate detection: headlines from different sources within 3 days that share most
+  of their words are linked to the first copy (kept as corroboration, hidden from `latest`)
+- Large feeds can be ranked by relevance before the per-run cap (`rank_by_relevance`), used for
+  arXiv's ~1,700 papers a day
+- `worldview/publish.py`: the single place outputs get links and text; links flagged as
+  containing identifiers are never returned, and identifiers are removed again from text
+- Commands: `process`, `process --reprocess`, `run-cycle` (collect + process), `categories`,
+  `latest --category/--country/--all`
+- Database upgrades itself (new `processed_at` column)
+- 112 automated tests
+
+First laptop run (2026-12-01): 2,819 articles processed in 35 s (about 72 MB); tagging checked by
+hand on the newest 12 per category: Cybersecurity 12/12, AI 11/12, Business 10/12, Technology
+9/12, Data Privacy 2/12, India 10/10. Fixes made:
+- Supporting keywords ("+"): general words such as fine, penalty, compliance, regulation,
+  consent, surveillance, scientists, researchers, GitHub, bank only count alongside a main keyword
+- Excluded phrases per category (West Bank, bank locker, bank holiday ...) for Business
+- New Business phrases (public listing, MCLR, lending rates, tariffs, GDP); India adds "Keralam"
+- Duplicate grouping rewritten: the first PUBLISHED article is the original, every copy points
+  at it directly (no chains), the 3-day window is checked per pair, explainers / opinion /
+  "why ..." pieces are never linked to news, and `--reprocess` rebuilds all links
+- Every mistake from the review is now a regression test
+
+Second laptop review (random samples of 20 per category, 2026-12-01): Cybersecurity 95%, AI 90%,
+India 93%, Business 80%, Technology 70%, Data Privacy 60% (only 10 tagged). Fixes made:
+- More supporting-only words (shares, takeover, banking, Nvidia, operating system) with precise
+  phrases added (share price, shares jump, hostile takeover, data protection authority/law/act ...)
+- "AI Act" matched case-exactly (plain "AI act" is ordinary wording); "rocket" narrowed to rocket
+  launches/engines; banking malware and Android TV box phrases excluded
+- `default_category` for specialist feeds when no keyword matches: arXiv -> AI, SEBI and RBI ->
+  Business & Finance
+- aws_whats_new capped at 15 a run (it was 37% of Technology)
+- Duplicates: every copy is compared directly with its original (no transitive grouping),
+  reworded headlines must be within 24 hours (identical ones 3 days), previews ("to host",
+  "set to meet") are never grouped with the event
+- 129 automated tests
+
+Third laptop review (fresh random samples, 2026-12-01): every category scored at least 85%, and
+the duplicate links checked out (no chains, no same-source links, no original newer than its
+copy, no window violations). Phase 3 meets its target. Small fixes from that review:
+- Data Privacy adds "differential privacy"; Business adds foreign investment, FDI, board or
+  director resignations, and "investor" as a supporting word
+- Cybersecurity no longer counts "GDPR breach" or "breach of contract/trust/privilege"
+- Technology excludes "Android fraud"; Business excludes "Nasdaq-listed"
+- 137 automated tests
+
+Open items carried to Phase 4:
+- Technology leans on AWS announcements (the cap applies per run, so it eases with new collections)
+- Very few Data Privacy stories and none on India's DPDP Act: PIB's robots.txt refuses bots, so
+  permitted DPDP sources (MeitY / Data Protection Board pages) are needed
+- arXiv papers fall back to AI; using each paper's own arXiv category would be more precise
+- Each publisher's terms for commercial newsletter use still need a human check
