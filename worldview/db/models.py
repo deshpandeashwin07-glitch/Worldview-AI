@@ -143,6 +143,8 @@ class Article(Base):
     importance: Mapped[float] = mapped_column(Float, default=0.0)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)  # float32 vector (Phase 4)
     content_trimmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Link contains a personal identifier (e.g. a PAN in a SEBI order URL): never publish the link.
+    link_has_identifier: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
     source: Mapped[Source] = relationship(back_populates="articles")
     topic: Mapped["Topic | None"] = relationship(back_populates="articles")

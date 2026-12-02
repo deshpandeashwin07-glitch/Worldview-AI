@@ -81,7 +81,7 @@ def hardware_report(data_dir: Path) -> HardwareReport:
     for size, need in MODEL_RAM_GB.items():
         if avail >= need + 0.5:
             fit[size] = "fits now"
-        elif total >= need + 4.0:
+        elif total >= need + 3.0:   # Windows itself needs about 3 GB
             fit[size] = "fits if other apps are closed"
         else:
             fit[size] = "too large for this RAM"

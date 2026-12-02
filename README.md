@@ -11,7 +11,7 @@ It runs entirely on a Windows laptop with free, open-source software. It never u
 service and never calls the Claude, OpenAI or Gemini APIs. AI analysis, when enabled, comes from a
 small model running locally through [Ollama](https://ollama.com).
 
-> Status: **Phase 1 (Foundation) complete.** See [PROGRESS.md](PROGRESS.md).
+> Status: **Phase 2 (Data collection) in progress.** See [PROGRESS.md](PROGRESS.md).
 
 ## Requirements
 
@@ -58,6 +58,13 @@ small model running locally through [Ollama](https://ollama.com).
 | `python -m worldview check` | Check settings, sources, database and AI setup |
 | `python -m worldview benchmark` | Report CPU, RAM, disk and which AI model sizes fit |
 | `python -m worldview benchmark --ollama` | Also time the local AI model |
+| `python -m worldview collect` | Collect once from every active source |
+| `python -m worldview collect --source krebs` | Collect from one source (repeat `--source` for more) |
+| `python -m worldview sources` | Health of every source: articles, failures, last status |
+| `python -m worldview latest` | The 20 most recent articles collected (`~` marks a date the source did not give) |
+| `python -m worldview diagnose sebi` | Fetch one source and explain robots.txt, parsing and dates (stores nothing) |
+| `python -m worldview refresh-dates sebi rbi_press` | Correct stored dates from the live feed (matches by link, deletes nothing) |
+| `python -m worldview redact` | Remove PAN / Aadhaar numbers from articles already stored |
 | `python -m pytest -q` | Run all tests |
 
 Use `.\.venv\Scripts\python.exe` in place of `python` unless the virtual environment is activated
@@ -76,6 +83,7 @@ worldview-ai/
     logging_setup.py   rotating log file in data/logs
     benchmark.py       hardware and local AI benchmark
     db/                database schema, full-text search, setup
+    collect/           collector: polite fetcher (robots.txt), feed/API parsers, runner
     ai/                AI provider switch (none | ollama), local only
     utils/lock.py      one heavy job at a time (protects 8 GB RAM)
   scripts/             Windows setup (later: scheduler setup)
@@ -96,7 +104,12 @@ worldview-ai/
 
 ## Rules the system follows
 
-- Respects robots.txt (cannot be switched off), never bypasses paywalls or logins.
+- Respects robots.txt using the official standard (RFC 9309); cannot be switched off. Sites
+  that refuse bots (robots.txt HTTP 401/403) are not collected. Never bypasses paywalls or logins.
+- Removes Indian PAN numbers, and Aadhaar numbers named as such (valid check digit and the word
+  Aadhaar/UID nearby), from titles and summaries before storing (DPDP Act). Article links are kept
+  exactly as published, because changing them would break citations; some official links (e.g.
+  SEBI orders) contain identifiers, so reports and the newsletter show link text, never raw URLs.
 - Stores links, metadata and permitted content with the original source and publication date.
 - Newsletter and dashboard show short summaries plus links, never copied article text.
 - Never invents information: if an article cannot be accessed, it says so.

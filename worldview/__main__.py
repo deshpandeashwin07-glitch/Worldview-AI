@@ -4,6 +4,10 @@
     python -m worldview check            check config, database and AI setup
     python -m worldview benchmark        hardware report
     python -m worldview benchmark --ollama [--model qwen2.5:3b]   also time the local AI
+    python -m worldview collect          collect from all active sources once
+    python -m worldview collect --source bbc_world --source krebs
+    python -m worldview sources          health of every source
+    python -m worldview latest           latest collected articles
 """
 
 from __future__ import annotations
@@ -72,6 +76,128 @@ def cmd_benchmark(cfg, use_ollama: bool, model: str | None) -> int:
     return 0
 
 
+def cmd_collect(cfg, only: list[str] | None) -> int:
+    from worldview.collect.runner import collect
+    from worldview.db.session import init_db, make_session_factory
+    from worldview.utils.lock import JobLocked
+
+    factory = make_session_factory(init_db(cfg))
+    try:
+        summary = collect(cfg, factory, only=only)
+    except JobLocked as exc:
+        print(f"Skipped: {exc}")
+        return 0
+    print(f"{'Source':<24} {'Status':<13} {'Found':>5} {'New':>5} {'Dup':>5}  Note")
+    for o in sorted(summary.outcomes, key=lambda o: o.key):
+        print(f"{o.key:<24} {o.status:<13} {o.found:>5} {o.new:>5} {o.duplicates:>5}  {(o.error or '')[:70]}")
+    secs = (summary.finished_at - summary.started_at).total_seconds()
+    print(f"\n{summary.new_articles} new articles from {len(summary.outcomes)} sources in {secs:.0f}s; "
+          f"{len(summary.failed)} failed or blocked.")
+    return 0
+
+
+def cmd_sources(cfg) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+
+    factory = make_session_factory(init_db(cfg))
+    with factory() as s:
+        counts = dict(s.execute(select(models.Article.source_id, func.count())
+                                .group_by(models.Article.source_id)).all())
+        rows = s.scalars(select(models.Source).order_by(models.Source.key)).all()
+    print(f"{'Source':<24} {'On':<3} {'Licence':<15} {'Articles':>8} {'Fails':>5}  Last status")
+    for r in rows:
+        print(f"{r.key:<24} {'yes' if r.enabled else 'no':<3} {r.licence:<15} {counts.get(r.id, 0):>8} "
+              f"{r.consecutive_failures:>5}  {(r.last_status or 'never fetched')[:60]}")
+    return 0
+
+
+def cmd_latest(cfg, limit: int) -> int:
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory
+
+    factory = make_session_factory(init_db(cfg))
+    with factory() as s:
+        rows = s.execute(select(models.Article, models.Source.name)
+                         .join(models.Source).order_by(models.Article.published_at.desc())
+                         .limit(limit)).all()
+    for art, src in rows:
+        when = art.published_at.strftime("%Y-%m-%d %H:%M") if art.published_at else "unknown"
+        if art.published_at_estimated:
+            when = "~" + when       # "~" marks a date the source did not supply
+        print(f"{when} | {src[:22]:<22} | {art.title[:90]}")
+    return 0
+
+
+def cmd_redact(cfg) -> int:
+    """Remove PAN / Aadhaar numbers from articles already stored (search index updates too)."""
+    from worldview.collect.normalise import link_has_identifier, redact_identifiers
+    from worldview.db import models
+    from worldview.db.session import init_db, make_session_factory, session_scope
+
+    factory = make_session_factory(init_db(cfg))
+    changed = flagged = 0
+    with session_scope(factory) as s:
+        for art in s.scalars(select(models.Article)):
+            title, summary = redact_identifiers(art.title), redact_identifiers(art.summary)
+            if title != art.title or summary != art.summary:
+                art.title, art.summary = title, summary
+                changed += 1
+            if not art.link_has_identifier and link_has_identifier(art.url):
+                art.link_has_identifier = True
+                flagged += 1
+    print(f"Removed identifiers from {changed} stored articles; "
+          f"flagged {flagged} links that contain identifiers (never published).")
+    return 0
+
+
+def cmd_refresh_dates(cfg, keys: list[str]) -> int:
+    from worldview.collect.runner import refresh_dates
+    from worldview.db.session import init_db, make_session_factory
+
+    for key, line in refresh_dates(cfg, make_session_factory(init_db(cfg)), keys).items():
+        print(f"{key}: {line}")
+    return 0
+
+
+def cmd_diagnose(cfg, key: str) -> int:
+    """Fetch one source and explain what happens, without storing anything."""
+    from worldview.collect.fetcher import Fetcher, FetchError
+    from worldview.collect.normalise import parse_tz
+    from worldview.collect.parsers import PARSERS, ParseError
+    import feedparser
+
+    src = next((s for s in cfg.sources if s.key == key), None)
+    if not src:
+        print(f"Unknown source '{key}'")
+        return 2
+    coll = cfg.settings["collection"]
+    fetcher = Fetcher(coll["user_agent"], coll["request_timeout_seconds"], retries=0)
+    print(f"Source: {src.name}\nURL:    {src.url}\nParser: {src.parser}   Licence: {src.licence}")
+    try:
+        result = fetcher.fetch(src.url)
+    except FetchError as exc:
+        print(f"Result: NOT FETCHED - {exc}")
+        return 0
+    finally:
+        fetcher.close()
+    print(f"HTTP {result.status}, {len(result.body):,} bytes, final URL {result.final_url}")
+    try:
+        items = PARSERS[src.parser](result.body, result.final_url, parse_tz(src.timezone))
+    except ParseError as exc:
+        print(f"Parse:  FAILED - {exc}\nFirst 300 bytes: {result.body[:300]!r}")
+        return 0
+    print(f"Parse:  {len(items)} items")
+    raw = feedparser.parse(result.body).entries if src.parser == "feed" else []
+    for i, item in enumerate(items[:5]):
+        raw_date = ""
+        if i < len(raw):
+            e = raw[i]
+            raw_date = e.get("published") or e.get("updated") or e.get("pubdate") or e.get("dc_date") or "(none)"
+        print(f"  - {item.title[:80]}\n    raw date: {raw_date!s:<35} parsed: {item.published_at}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="worldview", description="Worldview AI")
     parser.add_argument("--config-dir", help="folder with settings.yaml, categories.yaml, sources.yaml")
@@ -81,6 +207,16 @@ def main(argv: list[str] | None = None) -> int:
     bench = sub.add_parser("benchmark", help="hardware report and optional local AI timing")
     bench.add_argument("--ollama", action="store_true", help="also time the local Ollama model")
     bench.add_argument("--model", help="Ollama model to time (default: from settings.yaml)")
+    col = sub.add_parser("collect", help="collect from sources once")
+    col.add_argument("--source", action="append", help="only this source key (repeatable)")
+    sub.add_parser("sources", help="show source health")
+    rd = sub.add_parser("refresh-dates", help="correct stored publication dates from the live feed")
+    rd.add_argument("sources", nargs="+", help="source keys, e.g. sebi rbi_press")
+    sub.add_parser("redact", help="remove PAN/Aadhaar numbers from already stored articles")
+    diag = sub.add_parser("diagnose", help="fetch one source and explain the result (stores nothing)")
+    diag.add_argument("source", help="source key, e.g. sebi")
+    lat = sub.add_parser("latest", help="show latest collected articles")
+    lat.add_argument("--limit", type=int, default=20)
     args = parser.parse_args(argv)
 
     try:
@@ -99,6 +235,18 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_check(cfg)
         if args.command == "benchmark":
             return cmd_benchmark(cfg, args.ollama, args.model)
+        if args.command == "collect":
+            return cmd_collect(cfg, args.source)
+        if args.command == "sources":
+            return cmd_sources(cfg)
+        if args.command == "refresh-dates":
+            return cmd_refresh_dates(cfg, args.sources)
+        if args.command == "redact":
+            return cmd_redact(cfg)
+        if args.command == "diagnose":
+            return cmd_diagnose(cfg, args.source)
+        if args.command == "latest":
+            return cmd_latest(cfg, args.limit)
     except Exception as exc:  # last-resort handler: log full detail, show a short message
         log.exception("Command '%s' failed", args.command)
         print(f"Error: {exc} (details in {cfg.data_dir / 'logs' / 'worldview.log'})", file=sys.stderr)

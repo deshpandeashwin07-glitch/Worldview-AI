@@ -14,7 +14,8 @@ def test_real_config_loads(cfg):
     assert cfg.usage_mode == "commercial"
     assert {c.key for c in cfg.categories} == {"ai", "cybersecurity", "business_finance",
                                                "technology", "data_privacy"}
-    assert len(cfg.active_sources()) == 10
+    assert len(cfg.active_sources()) >= 10
+    assert all(s.licence != "non_commercial" for s in cfg.active_sources())
     assert cfg.ai_provider == "none"
 
 

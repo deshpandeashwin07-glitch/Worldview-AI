@@ -16,8 +16,8 @@ Plan: "Worldview AI: Architecture and Development Plan" (approved 1 December 202
 
 | Phase | Status | Notes |
 | --- | --- | --- |
-| 1. Foundation | Code complete, tested in cloud; laptop check pending | See below |
-| 2. Data collection | Not started | Starter 10 sources are in config/sources.yaml, unverified |
+| 1. Foundation | Done | 29 tests pass on the laptop; Ollama deferred to Phase 4 |
+| 2. Data collection | Done, pending 24-hour run | 60 verified sources, 2,819 articles collected on the laptop |
 | 3. Database and de-duplication | Not started | Schema already in place |
 | 4. Intelligence engine | Not started | Model choice depends on laptop benchmark |
 | 5. Dashboard and search | Not started | |
@@ -46,10 +46,79 @@ Tested:
 - Not yet tested on the Windows laptop (needs Python, Git and Ollama installed).
 
 Gate to finish Phase 1:
-- [ ] Setup script runs cleanly on the laptop
-- [ ] `python -m worldview benchmark` saved for the laptop
-- [ ] `python -m worldview benchmark --ollama` with qwen2.5:3b saved for the laptop
+- [x] Setup script runs cleanly on the laptop (2026-12-01, Python 3.12.10, 29 tests pass)
+- [x] `python -m worldview benchmark` saved for the laptop: 7.3 GB RAM total, only 0.7 GB free
+      with normal apps open; 6 cores / 12 threads; 260 GB free disk
+- [ ] Ollama benchmark: deferred to Phase 4 (try 1.5B and 3B with other apps closed)
+
+Laptop notes: project lives at C:\Users\Ashwin\Projects\worldview-ai (outside OneDrive, which
+can corrupt SQLite). Use `py -3.12` or `.venv\Scripts\python.exe`; plain `python` opens the
+Microsoft Store stub on this laptop.
 
 Known limitations:
 - Network access to news sites could not be tested from the cloud environment (blocked by its
   network policy). Feed testing happens on the laptop in Phase 2.
+
+## Phase 2 - Data collection
+
+Built:
+- Polite fetcher: robots.txt checked before every request (missing = allowed, 401/403/5xx or
+  unreachable = not allowed), clear User-Agent, conditional requests (ETag / Last-Modified),
+  retries with backoff for network errors, 429 and 5xx, 15 MB size cap, no cookies or logins
+- Parsers: RSS / Atom (including arXiv) and the CISA Known Exploited Vulnerabilities JSON
+- Runner: parallel downloads (6 at a time), one database transaction per source, one bad source
+  never stops the run, heavy-job lock, sources failing 5 times in a row are retried every 6 hours
+- Storage: original URL, cleaned URL, source, original publication date (marked "estimated" if
+  the feed gives none), snippet only (no summary at all for headlines-only sources)
+- Duplicate protection: same cleaned URL is never stored twice; the same headline from another
+  source within 3 days is stored but linked to the first copy (it counts as corroboration)
+- Source health per run (collection_runs table) and per source (last status, failures)
+- Commands: `collect`, `sources`, `latest`
+- 72 candidate sources in config/sources.yaml (60 enabled after the first laptop runs), all `verified: false`
+- 76 automated tests
+
+First laptop run (2026-12-01): 2,637 articles from 59 of 71 sources in 47 s, peak memory about
+85 MB; second run added 13 (duplicate protection works). Fixes made after it:
+- robots.txt now follows RFC 9309 (longest rule wins, wildcards). Python's built-in parser
+  wrongly blocked feeds that sites allow; messages now say whether rules forbid a URL or
+  robots.txt could not be read
+- Non-standard dates (SEBI, RBI style) are parsed instead of being replaced by collection time
+- PAN and Aadhaar numbers removed before storage; `redact` command cleans earlier rows
+- Disabled: venturebeat (HTTP 429), msrc_blog (invalid feed), and five sites whose robots.txt
+  refuses bots (HTTP 403): marketwatch, wsj_world, business_standard, moneycontrol, pib_india
+- New `diagnose` command explains a single source
+
+Second laptop run (2026-12-01): 74 tests; findings and fixes:
+- Aadhaar rule matched figures in an RBI bond-auction table -> now needs a valid Verhoeff check
+  digit AND the word Aadhaar/UID nearby (test added)
+- RBI publishes Indian times without a zone -> per-source `timezone` setting (+05:30 for RBI, SEBI)
+- Stored dates are corrected in place with `refresh-dates` (matches by link, deletes nothing)
+  instead of deleting and re-collecting
+- Also disabled after reading their robots.txt: arxiv_ai API (Disallow: /), cisa_kev and
+  cisa_advisories (HTTP 403 to bots), the_register (Disallow: /), un_news (Disallow: */news/).
+  arXiv is now collected through its RSS feed (arxiv_rss)
+- `latest` shows "~" before estimated dates without hiding a digit
+
+Third laptop run (2026-12-01): 74 tests pass; `redact` cleaned PANs from 10 SEBI articles (no
+Aadhaar false matches); `refresh-dates` corrected all 40 SEBI/RBI dates with nothing deleted;
+collection: 60 sources, 0 failed or blocked, 156 new, peak memory about 92 MB; 2,819 articles.
+Follow-up fixes:
+- Links containing a PAN (9 SEBI order URLs, lower case) are kept as the citation but flagged
+  `link_has_identifier`; reports and the newsletter must never publish those links
+- Older databases are upgraded automatically (new columns added, nothing dropped)
+- feedparser deprecation warning removed
+- All 60 enabled sources marked `verified: true`
+
+Open items carried to Phase 3:
+- arxiv_rss publishes about 1,700 papers a day; only 150 are kept per run, unranked. Phase 3 will
+  rank papers by relevance to the categories before the cap is applied
+- CISA (vulnerabilities and advisories) is not collected because cisa.gov refuses bots; look for
+  a permitted alternative (for example the NVD API) in Phase 3
+- Commercial-use terms of each publisher still need a human check before newsletter use
+
+Deferred: full article text extraction (trafilatura) moves to Phase 4, where the analysis needs it.
+
+Gate to finish Phase 2:
+- [x] All tests pass in the cloud (76)
+- [x] Real collection on the laptop; broken sources disabled, 60 working ones marked verified
+- [ ] 24 hours of hourly collection without errors (runs with Phase 6 scheduling, or manually)
